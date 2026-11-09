@@ -3,9 +3,11 @@
 	Config · SimpleMinerTycoon 단일 설정 모듈 (개발팀 balance/config)
 
 	위치   ReplicatedStorage/Shared/Config   (서버·클라이언트 공용. 불러온 뒤에는 읽기 전용으로 동결된다)
-	원본   docs/SimpleMinerTycoon_기획안.md  v0.1 (2026-11-08, @정민)  ← 숫자의 유일한 원본
+	원본   docs/SimpleMinerTycoon_기획안.md  v0.3 (2026-11-09, @정민)  ← 숫자의 유일한 원본 (같은 폴더의 .docx 는 v0.1 그대로라 보지 않는다)
 	교차   sim/balance.py · rebirth.py · stepup.py 와 표를 맞춰 보았다. 어긋난 곳은 기획안 표를 썼다.
 	       어긋난 목록과 이유, 기획안에 값이 없어 가정한 목록: departments/dev/docs/config-notes.md
+	서버 전용  보안 임계값은 이 파일에 없다. 서버만 읽는 별도 모듈에 있다(이름과 위치: departments/dev/docs/config-notes.md 8절).
+	       이 파일에는 그 모듈의 이름을 적지 않는다(보안 기준 §14.2: 클라이언트 복제 컨테이너 검색에서 0건이어야 한다).
 
 	쓰는 법
 	  local Config = require(ReplicatedStorage.Shared.Config)
@@ -19,6 +21,8 @@
 	  2. id(영문 PascalCase)는 저장 데이터와 코드가 쓰는 키다. 정한 뒤에는 바꾸거나 다른 항목에 재사용하지 않는다.
 	     새 항목은 목록 뒤에 추가한다. 저장 데이터에는 id 또는 단계 번호만 넣고 이름·숫자는 넣지 않는다.
 	     → 숫자를 바꿔도, 2단계 이후 시스템(펫·환생 등)을 붙여도 세이브 이전(migration)이 필요 없다.
+	     (v0.3 에서 랜덤 상자 관련 id 와 그룹 가입 보상 키의 이름을 한 번 바꿨다. 코드와 저장 데이터가 생기기 전이라 가능했다.
+	      이제부터는 위 규칙대로 바꾸지 않는다.)
 	  3. name 은 한국어 표시 이름이다. 영어 표시는 id 를 키로 하는 번역표(LocalizationService)로 붙인다.
 	  4. 확률은 만분율(basis points, 10000 = 100%) 정수로 저장한다. 소스에는 pct(2.7)처럼 퍼센트로 쓴다.
 	     → 합 검사에 부동소수점 오차가 없고, 서버 추첨(1~10000 정수 굴림)과 UI 표시가 같은 표를 읽는다.
@@ -27,6 +31,12 @@
 	     단계별로 켜는 스위치는 Config.Roadmap / Config.isFeatureEnabled(id) 다.
 	  7. 기획안 표에 실린 반올림 값은 그대로 저장한다(예: 달걀 280, 사암 무게 1.2). 파이썬 시뮬레이터의 round() 는
 	     '짝수로 반올림'이라 Luau 에서 다시 계산하면 290, 1.3 이 나오는 칸이 있다. 표를 다시 계산해 덮어쓰지 않는다.
+	  8. 보안 임계값은 이 파일에 두지 않는다. 이 파일은 모든 클라이언트로 복제되고 익스플로이터가 읽는다.
+	     허용 비율·검사 주기·슬랙·유예·점수·킥 기준 같은 값은 서버 전용 보안 설정 모듈에 둔다.
+	     Config.Security 에는 클라이언트가 알아도 되는 값(serverAuthoritative)만 있고, validate() 가 그 밖의 키를 막는다.
+	  9. 서버만 알아야 하는 값(코드 목록, 소유자 허용 목록, 서버 추첨 상태)도 이 파일에 넣지 않는다.
+	 10. 플레이어에게 보이는 이름은 '랜덤 상자'(단계별 구조는 '스텝업 랜덤 상자')다 (기획안 v0.2).
+	     내부 용어를 화면이나 대외 글에 쓰지 않는다. 확률표는 구매 전에 모두 공개한다.
 ]]
 
 local ODDS_TOTAL = 10000
@@ -283,7 +293,7 @@ export type SellMultiplierInput = {
 	merchantLevel: number?, -- 환생 토큰 '상인 흥정' 레벨
 	houseLevel: number?,
 	coinBoost: boolean?,
-	groupLikeBonus: boolean?,
+	groupJoinBonus: boolean?, -- 그룹 가입 보상(판매 +5%). 좋아요를 대가로 주는 보상은 없다
 }
 
 export type RebirthRequirement = { zone: number, abyssFloor: number, costCoins: number }
@@ -329,28 +339,36 @@ local Config = {}
 
 Config.Meta = {
 	gameName = "SimpleMinerTycoon",
-	docVersion = "0.1", -- 기획안 버전
-	docDate = "2026-11-08",
-	configVersion = 1, -- 숫자나 구조를 바꿀 때마다 올린다(분석 이벤트·패치 기록용)
+	docVersion = "0.3", -- 기획안 버전
+	docDate = "2026-11-09",
+	-- 숫자나 구조를 바꿀 때마다 올린다(분석 이벤트·패치 기록용).
+	-- 2: 기획안 v0.3 동기화(서버 5명, 랜덤 상자 이름, 그룹 가입 보상, 광고·정책 항목, 보안 임계값을 서버 전용 모듈로 분리)
+	configVersion = 2,
 	languages = { "ko", "en" }, -- [기획안 §기술 구조 접근성] 한국어·영어 동시 출시
 	oddsTotalBp = ODDS_TOTAL, -- 확률표의 합(10000 = 100%). 서버 추첨은 NextInteger(1, oddsTotalBp)
 }
 
--- [기획안 §월드·포탈 구조 '맵 배치'] 서버당 8명, 중앙 광장 포탈 8개, 개인 집 부지 8칸
--- 주의: 현재 Studio 플레이스 설정은 50명이다(GAME_DESIGN §4). 8로 맞춘다.
+-- [기획안 §월드·포탈 구조 '맵 배치', v0.3] 서버당 5명. 중앙 광장에 포탈 8개(존 수대로)가 있고 그 둘레에 개인 집 부지가 놓인다.
+-- 서버 인원: 크리에이터 허브 설정이 5명이다(GAME_DESIGN §4, Open Cloud 로 serverSize 5 확인 2026-11-09).
+--   Studio 의 Players.MaxPlayers 는 늦게 바뀔 수 있다.
+-- 집 부지 수: CEO 가 검토 중이라 정해지지 않았다(8칸에서 바꿀지 미정. 집은 2주 차 범위라 그 전에 정한다).
+--   homePlots 는 모양을 지키려고 둔 임시 값이다. 코드와 맵에 부지 수를 직접 쓰지 말고 이 값(또는 맵에 놓인 부지 수)에서 읽는다.
+--   확정되면 homePlots 를 고치고 homePlotsDecided 를 true 로 바꾼다. 조건은 homePlots >= maxPlayers (플레이어마다 부지 1칸).
 Config.Server = {
-	maxPlayers = 8,
+	maxPlayers = 5,
 	portalsInPlaza = 8,
-	homePlots = 8,
+	homePlots = 8, -- 임시 값(미정)
+	homePlotsDecided = false, -- CEO 결정 전까지 false
 	homeFacilities = { "PickaxeShop", "BagShop", "BenchPress", "Treadmill", "PetStorage", "PremiumEggAltar" },
 	zoneEntranceFacilities = { "Merchant", "CoinEgg", "PetCamp", "PlazaPortal" },
 }
 
--- [기획안 §기술 구조] 판정은 전부 서버. 이동속도는 1초마다 검사해 허용 속도의 120%를 넘으면 되돌린다.
+-- [기획안 §기술 구조] 판정은 전부 서버. 이 표는 모든 클라이언트로 복제되므로 클라이언트가 알아도 되는 값만 둔다.
+-- 이동 검사의 허용 비율·검사 주기(v0.2 까지 여기 있었다)와 앞으로 생기는 모든 보안 임계값(슬랙, 유예, 점수, 킥 기준 등)은
+-- 서버만 읽는 별도 모듈에 있다 (정보보안팀 검토 2026-11-09 발견 1, 보안 기준 SB-SV-03. 이름과 위치는 config-notes.md 8절).
+-- validate() 는 이 표에 허용 목록(SECURITY_PUBLIC_KEYS) 밖의 키가 생기면 막는다.
 Config.Security = {
 	serverAuthoritative = true,
-	speedToleranceRatio = 1.2,
-	speedCheckIntervalSeconds = 1,
 }
 
 -- 기획안이 못 박은 '하지 않는다 / 한다' 규칙. 코드·상품 기획이 어기지 않도록 한곳에 둔다.
@@ -359,7 +377,7 @@ Config.Rules = {
 	machineMaxLevelFromHouse = true, -- [근력·스피드] 기구 최대 레벨은 집 레벨이 정한다
 	noInfiniteBagPass = true, -- [가방과 무게] '무한 가방' 패스 없음
 	noSellAnywherePass = true, -- [가방과 무게] '어디서나 판매' 패스 없음
-	coinsNotSoldForRobux = true, -- [가챠와 수익화] 코인은 로벅스로 팔지 않는다
+	coinsNotSoldForRobux = true, -- [랜덤 상자(유료 랜덤 아이템)와 수익화] 코인은 로벅스로 팔지 않는다(코인 알을 유료 랜덤 아이템 범위 밖에 두기 위해)
 	petTradingAllowed = false, -- [펫] 거래 없음
 	rarePickaxeSurvivesShopUpgrade = true, -- [곡괭이] 상점 단계를 올려도 희귀 곡괭이는 버려지지 않는다
 	premiumPetUsesHighestUnlockedZone = true, -- [펫] 프리미엄 펫은 '해금한 최고 존' 기준
@@ -369,6 +387,7 @@ Config.Rules = {
 	abyssCrystalCosmeticOnly = true, -- [심연] 결정은 외형 전용 상점에만 쓴다
 	receiptRecordedBeforeGrant = true, -- [기술 구조 결제] 영수증 ID 를 프로필에 기록한 뒤에만 PurchaseGranted 를 돌려준다
 	zoneGimmicksDeferred = true, -- [월드·포탈 구조] 존별 기믹(모래바람, 용암 등)은 v1.0 이후로 미룬다
+	noRewardForLikes = true, -- [리텐션 장치, v0.2] 좋아요(평가)를 대가로 주는 보상은 두지 않는다. 그룹 가입 보상만 있다
 }
 
 -- [기획안 §기술 구조 '저장'] ProfileStore(세션 잠금·자동 저장)로 플레이어당 프로필 1개.
@@ -389,6 +408,15 @@ Config.Analytics = {
 	onboardingFunnelApi = "LogOnboardingFunnelStepEvent", -- 첫 15분 단계(First15.milestones.step)
 	economyApi = "LogEconomyEvent", -- 코인 획득·소비
 	shopFunnelApi = "LogFunnelStepEvent", -- 상점 진입부터 구매까지
+}
+
+-- [기획안 §기술 구조 '개인정보', v0.2] 게임 진행 정보(UserId 포함)만 Roblox 안(DataStore, AnalyticsService)에 저장한다.
+-- 외부 서버(HttpService)로 UserId나 채팅을 보내지 않는다. 밖에 쓰는 문구도 '개인정보를 수집하지 않음'이 아니라
+-- '게임 진행 정보만 Roblox 안에 저장'으로 쓴다.
+Config.Privacy = {
+	storeInsideRobloxOnly = true,
+	sendUserIdOrChatToExternalServer = false,
+	publicWording = "게임 진행 정보만 Roblox 안에 저장",
 }
 
 -- [기획안 §핵심 요약, §기술 구조 '접근성'] 로블록스 유저의 80%가 모바일. 모바일 우선 UI, 저사양 이펙트 축소 옵션.
@@ -720,9 +748,11 @@ Config.Camp = {
 }
 
 -- ---------------------------------------------------------------------------
--- 2.7 가챠(스텝업)   [기획안 §가챠와 수익화]
+-- 2.7 랜덤 상자(스텝업)   [기획안 §랜덤 상자(유료 랜덤 아이템)와 수익화]
 -- ---------------------------------------------------------------------------
 
+-- 화면과 대외 글에서는 로블록스 공식 용어인 '유료 랜덤 아이템' 또는 '랜덤 상자'로 쓴다(기획안 v0.2).
+-- 단계별 가격 구조는 '스텝업 랜덤 상자'(펫 알·곡괭이 상자 2종)다. 아래 StepUp.displayName 이 화면에 쓰는 이름이다.
 -- 단계: 1회 → 3회 → 5회 → 10회 → 10회, 5단계를 사야 1단계로 돌아간다(한 바퀴 29회).
 -- 3단계는 마지막 1회 영웅 이상 확정, 4단계는 마지막 1회 전설 이상 확정, 5단계는 신화(·비밀) 확률 2배.
 -- 확정 칸은 해당 등급 이상의 확률만 다시 100%로 나눈 표다. 이 표를 서버 추첨과 UI 가 똑같이 읽는다.
@@ -805,13 +835,15 @@ local pickaxeCrateBanner: StepUpBanner = {
 }
 
 Config.StepUp = {
+	displayName = "스텝업 랜덤 상자", -- 단계별 구조를 화면과 대외 글에서 부르는 이름 (기획안 v0.2)
+	paidRandomItemName = "랜덤 상자", -- 유료 랜덤 아이템 전체를 부르는 이름 (확정 구매 탭과 구분할 때 쓴다)
 	banners = { petEggBanner, pickaxeCrateBanner } :: { StepUpBanner },
 	cycleRestartsAfterStep = 5, -- 5단계를 사야 1단계로 돌아간다(싼 단계만 골라 살 수 없다)
 	serverHoldsStep = true, -- 스텝업 단계·천장 카운트는 서버(프로필)가 들고 있다. 클라이언트가 건너뛸 수 없다.
 }
 
 -- ---------------------------------------------------------------------------
--- 2.8 상품(패스·개발자 상품)   [기획안 §가챠와 수익화]
+-- 2.8 상품(패스·개발자 상품)   [기획안 §랜덤 상자(유료 랜덤 아이템)와 수익화]
 -- ---------------------------------------------------------------------------
 
 -- 영구 패스 6종. assetId 0 = 게임 패스 미생성. 효과는 판매 배율(Formulas.sellMultiplier)과 슬롯·용량 규칙에서 읽는다.
@@ -827,7 +859,8 @@ local gamePasses: { GamePass } = {
 Config.GamePasses = gamePasses
 
 -- 개발자 상품 중 기구 속도 배율(Config.MachineBoosts)과 스텝업(Config.StepUp)을 뺀 나머지.
--- ConfirmedPurchase: PolicyService 가 유료 랜덤을 제한한 유저에게 가챠 대신 보여 주는 '확정 구매' (기댓값 기준 가격)
+-- ConfirmedPurchase: PolicyService 가 유료 랜덤 아이템을 제한한 유저에게 랜덤 상자 대신 보여 주는 '확정 구매' (기댓값 기준 가격)
+-- 이 유저는 랜덤 상자를 살 수 없다. 화면에서 숨기는 것만으로는 부족하고 서버도 구매를 거부한다(Policy.serverRejectsRestrictedPaidRandom).
 local devProducts: { DevProduct } = {
 	{ id = "SeasonPass", name = "시즌 패스", kind = "SeasonPass", priceRobux = 99, assetId = 0, effectText = "프리미엄 트랙 보상(한정 외형·부스트)", durationWeeks = 4 },
 	{ id = "CoinBoost", name = "코인 부스트", kind = "Boost", priceRobux = 19, assetId = 0, effectText = "30분간 코인 ×2", durationMinutes = 30, multiplier = 2, scope = "SellCoins" },
@@ -841,28 +874,43 @@ local devProducts: { DevProduct } = {
 }
 Config.DevProducts = devProducts
 
--- [기획안 §가챠와 수익화 '로블록스 정책 준수'] + '매출 감각'
+-- [기획안 §랜덤 상자(유료 랜덤 아이템)와 수익화 '로블록스 정책 준수'] + '매출 감각'
 Config.Policy = {
 	showOddsBeforePurchase = true, -- 모든 결과와 실제 확률을 구매 전에 표시. 합은 정확히 100%
 	showPityRuleAndCounterAlways = true, -- 천장·단계별 확정 칸의 규칙과 현재 누적 횟수를 항상 표시
-	restrictedFallback = "ConfirmedPurchaseTab", -- PolicyService:ArePaidRandomItemsRestricted 가 참인 유저
-	cachePolicyOnJoin = true, -- 입장 시 GetPolicyInfoForPlayerAsync 결과를 캐시
-	koreaDisclosureRevenueThresholdKrw = 100_000_000, -- 3년 평균 매출 1억원 초과 사업자부터 확률 공개 의무(법)
+	restrictedFallback = "ConfirmedPurchaseTab", -- PolicyService:ArePaidRandomItemsRestricted 가 참인 유저에게는 랜덤 상자 대신 '확정 구매' 탭을 보여 준다
+	serverRejectsRestrictedPaidRandom = true, -- [v0.2] 제한 유저가 랜덤 상자 상품을 직접 호출해도 서버가 구매를 거부한다. 화면에서 숨기는 것만으로는 부족하다
+	cachePolicyOnJoin = true, -- 입장 시 GetPolicyInfoForPlayerAsync 결과를 캐시. 서버의 구매 처리도 같은 결과로 제한 유저를 거른다
+	koreaDisclosureRevenueThresholdKrw = 100_000_000, -- 한국 게임산업법: 3년 평균 매출 1억원 초과 사업자부터 확률 공개 의무
+	koreaDisclosureScopeConfirmed = false, -- [v0.2] 현재 비해당으로 보이나 확정이 아니다(해외 플랫폼을 거치는 경우 등). 확인되면 true
+	koreaDisclosureExternalCheckBeforeRevenue = true, -- 매출이 나기 전에 외부 전문가에게 적용 범위를 확인한다. 게임 안 확률 표기는 처음부터 지킨다
 }
 
 Config.Business = {
-	targetAgeGroup = "Teens", -- 결정 사항: 타깃 10대 → 박리다매
+	targetAgeGroup = "Teens", -- 결정 사항: 타깃 10대 → 저가 상품 중심의 가격 정책(v0.2 표현)
 	developerShare = 0.7, -- 패스·개발자 상품 매출의 개발자 몫
 	devExUsdPerRobux = 0.0038,
-	mainPriceBandRobux = { min = 5, max = 199 }, -- 박리다매: 주요 상품 5~199
+	mainPriceBandRobux = { min = 5, max = 199 }, -- 저가 상품 중심: 주요 상품 5~199
 	passPriceBandRobux = { min = 49, max = 199 },
 	firstPurchaseRobux = 5,
 	-- 기획안 리스크 표: '5로벅스 첫 결제 상품 3종'. 곡괭이 상자 1단계는 표에서 9로벅스라 5로벅스가 아니다(노트 참고).
 	firstPurchaseProductIds = { "MachineBoostX2", "PetEggStep1", "PickaxeCrateStep1" },
 }
 
+-- [기획안 §랜덤 상자(유료 랜덤 아이템)와 수익화 '광고 비중', v0.2] 광고 비중은 낮게 잡는다.
+-- 보상형 동영상 광고는 출시 빌드에 넣지 않는다(enabledAtLaunch = false). 나중에 넣을 때도 만 13세 미만에게는 광고 버튼 자체를 숨기고
+-- 절대 보여 주지 않는다. 넣더라도 '광고 보고 30분 코인 ×1.5'를 하루 3회까지 선택형으로만 두고, 강제 노출 광고는 넣지 않는다.
+-- 출시 후에 쓸 값(boost*, dailyLimit)은 지우지 않고 남겨 둔다.
 Config.Ads = {
-	rewardedVideo = { minAge = 13, optionalOnly = true, boostDurationMinutes = 30, boostCoinMultiplier = 1.5, dailyLimit = 3 },
+	rewardedVideo = {
+		enabledAtLaunch = false, -- 출시 빌드 제외. 출시 후에 켤 때만 true
+		minAge = 13, -- 이 나이 미만에게는 보여 주지 않는다
+		hiddenBelowMinAge = true, -- 만 13세 미만에게는 광고 버튼 자체를 숨긴다
+		optionalOnly = true,
+		boostDurationMinutes = 30,
+		boostCoinMultiplier = 1.5,
+		dailyLimit = 3,
+	},
 	forcedAds = false,
 }
 
@@ -908,7 +956,7 @@ Config.Rebirth = {
 	feeRule = { portalCostMultiplier = 5, growthFromStar4 = 2.5 },
 	-- 초기화되는 것 / 유지되는 것
 	resets = { "Coins", "PickaxeTier", "BagTier", "UnlockedZones", "HouseLevel", "MachineLevels", "StrSpdLevelAndXp" },
-	keeps = { "Pets", "GachaPickaxes", "RobuxProductEffects", "TokenTree", "OreCodex", "AbyssBestFloor", "UnlockedHouseSkins" },
+	keeps = { "Pets", "RandomBoxPickaxes", "RobuxProductEffects", "TokenTree", "OreCodex", "AbyssBestFloor", "UnlockedHouseSkins" },
 	tokenTree = tokenNodes,
 	-- ★ 표시. 머리 위 이름표 '★7 닉네임', 채팅 [★7] 태그, 리더보드 '환생' 칸. 색은 구간별(CEO 초안 스크립트와 같은 값).
 	display = {
@@ -975,7 +1023,8 @@ Config.Retention = {
 	},
 	playtimeRewardMinutes = { 5, 15, 30, 60 }, -- 부스트와 코인(세부 보상은 기획안에 없음)
 	offlineCartSource = "Houses.cartHours", -- 캠프 펫 수입이 접속하지 않은 동안에도 집 레벨만큼 쌓인다
-	groupLikeSellBonus = 0.05, -- 그룹·좋아요 보상: 판매 +5% 영구
+	-- 그룹 가입 보상: 판매 +5% 영구. 좋아요(평가)를 대가로 주는 보상은 두지 않는다(로블록스 정책 위반 소지, v0.2. Rules.noRewardForLikes)
+	groupJoinSellBonus = 0.05,
 	zoneQuests = {
 		perZone = 3,
 		zone3Reward = { kind = "Pet", rarity = "Epic", count = 1 },
@@ -988,7 +1037,9 @@ Config.Retention = {
 		completeTitleId = "OreCodexComplete",
 	},
 	leaderboards = { "StrServer", "StrGlobal", "CumulativeMinedCoins", "Rebirth" },
-	codes = {} :: { { code: string, reward: string } }, -- SNS 공지용 코드 → 부스트 지급. 운영 때 채운다.
+	-- SNS 공지용 코드 → 부스트 지급. 이 표는 클라이언트로 복제되므로 실제 코드를 여기에 채우지 않는다.
+	-- 운영 때 코드 목록은 서버 전용 모듈(ServerStorage 쪽)에 두고, 여기에는 모양만 남긴다 (보안 기준 §1: 코드 목록은 서버 전용).
+	codes = {} :: { { code: string, reward: string } },
 }
 
 -- 튜토리얼 퀘스트가 코인 약 100을 보상으로 준다(기획안 '약 100'을 100으로 썼다).
@@ -1054,7 +1105,7 @@ Config.Benchmarks = {
 		-- 하루 1시간 기준 1·3·6개월(그림의 기준선)
 		referenceLinesHours = { 30, 90, 180 },
 	},
-	-- 라이트 = 2배 코인 + 기구 x2(204로벅스). 헤비 = 패스 5종 + 기구 x8까지 + 스텝업 가챠 각 한 바퀴(1,855로벅스)
+	-- 라이트 = 2배 코인 + 기구 x2(204로벅스). 헤비 = 패스 5종 + 기구 x8까지 + 스텝업 랜덤 상자 각 한 바퀴(1,855로벅스)
 	profiles = {
 		Light = { name = "라이트", productIds = { "DoubleCoins", "MachineBoostX2" }, stepUpBannerIds = {} :: { string }, totalRobux = 204 },
 		Heavy = {
@@ -1096,7 +1147,7 @@ local roadmapPhases: { RoadmapPhase } = {
 		weekTo = 3,
 		maxZone = 5,
 		maxStar = 1,
-		features = { "TrainingMachines", "House", "Pets", "PetCamp", "Rebirth", "Shop", "StepUpGacha" },
+		features = { "TrainingMachines", "House", "Pets", "PetCamp", "Rebirth", "Shop", "StepUpRandomBox" },
 		gateId = "LaunchCheck",
 		gateName = "출시 점검",
 		gateCriteria = "결제·정책·확률 합",
@@ -1306,8 +1357,8 @@ local function makeFormulas(cfg: any): Formulas
 		return 1 + r.sellBonusPerStar * stars + r.sellBonusPerMerchantLevel * merchantLevel
 	end
 
-	-- 판매 배율 = (2배 코인) × (VIP 1.2) × (환생 배율) × (1 + 집 보너스) [× 코인 부스트 × 그룹 보너스]
-	-- 앞의 4개는 sim/balance.py sell_mult(), sim/rebirth.py 의 곱셈 구조다. 코인 부스트·그룹 보너스를 곱하는 것은 가정이다.
+	-- 판매 배율 = (2배 코인) × (VIP 1.2) × (환생 배율) × (1 + 집 보너스) [× 코인 부스트 × 그룹 가입 보너스]
+	-- 앞의 4개는 sim/balance.py sell_mult(), sim/rebirth.py 의 곱셈 구조다. 코인 부스트·그룹 가입 보너스를 곱하는 것은 가정이다.
 	local function sellMultiplier(input: SellMultiplierInput): number
 		local m = 1
 		if input.doubleCoins then
@@ -1321,8 +1372,8 @@ local function makeFormulas(cfg: any): Formulas
 		if input.coinBoost then
 			m *= productById.CoinBoost.multiplier
 		end
-		if input.groupLikeBonus then
-			m *= 1 + cfg.Retention.groupLikeSellBonus
+		if input.groupJoinBonus then
+			m *= 1 + cfg.Retention.groupJoinSellBonus
 		end
 		return m
 	end
@@ -1564,6 +1615,13 @@ local SHAPES: { [string]: Shape } = {
 	phase = { index = "number", id = "string", name = "string", weekFrom = "number", weekTo = "number", maxZone = "number", maxStar = "number", features = "table", gateId = "string?", gateName = "string?", gateCriteria = "string?" },
 }
 
+-- 공개 Config.Security 에 둘 수 있는 키의 허용 목록. 클라이언트가 알아도 되는 값만 올린다.
+-- 이동 검사 허용 비율·주기, 슬랙, 유예, 점수, 킥 기준 같은 보안 임계값은 서버 전용 보안 설정 모듈로 간다.
+-- (보안 기준 SB-SV-03, 보안 검토 2026-11-09 발견 1, 레드팀 RT-43: 공개 Config 에 보안 상수 누출 검사)
+local SECURITY_PUBLIC_KEYS: { [string]: boolean } = {
+	serverAuthoritative = true,
+}
+
 -- 판매 가능한 모든 것의 평평한 목록 (게임 패스 6 + 기구 배율 8 + 스텝업 10 + 그 밖의 개발자 상품 9)
 local function collectProducts(cfg: any): { ProductRef }
 	local list: { ProductRef } = {}
@@ -1592,8 +1650,8 @@ local function runValidate(cfg: any, requireProductIds: boolean, problems: { str
 	if type(cfg.Meta) == "table" and cfg.Meta.oddsTotalBp ~= ODDS_TOTAL then
 		addProblem(problems, "Meta.oddsTotalBp: %s 인데 확률 합 기준은 %d(=100%%)다", tostring(cfg.Meta.oddsTotalBp), ODDS_TOTAL)
 	end
-	checkShape(problems, "Server", cfg.Server, { maxPlayers = "number", portalsInPlaza = "number", homePlots = "number", homeFacilities = "table", zoneEntranceFacilities = "table" })
-	checkShape(problems, "Security", cfg.Security, { serverAuthoritative = "boolean", speedToleranceRatio = "number", speedCheckIntervalSeconds = "number" })
+	checkShape(problems, "Server", cfg.Server, { maxPlayers = "number", portalsInPlaza = "number", homePlots = "number", homePlotsDecided = "boolean", homeFacilities = "table", zoneEntranceFacilities = "table" })
+	checkShape(problems, "Security", cfg.Security, { serverAuthoritative = "boolean" })
 	checkShape(problems, "Rules", cfg.Rules, {
 		houseLevelCappedByUnlockedZone = "boolean",
 		machineMaxLevelFromHouse = "boolean",
@@ -1609,18 +1667,35 @@ local function runValidate(cfg: any, requireProductIds: boolean, problems: { str
 		abyssCrystalCosmeticOnly = "boolean",
 		receiptRecordedBeforeGrant = "boolean",
 		zoneGimmicksDeferred = "boolean",
+		noRewardForLikes = "boolean",
 	})
 	checkShape(problems, "Save", cfg.Save, { library = "string", profilesPerPlayer = "number", profileContents = "table" })
 	checkShape(problems, "Analytics", cfg.Analytics, { onboardingFunnelApi = "string", economyApi = "string", shopFunnelApi = "string" })
+	checkShape(problems, "Privacy", cfg.Privacy, { storeInsideRobloxOnly = "boolean", sendUserIdOrChatToExternalServer = "boolean", publicWording = "string" })
 	checkShape(problems, "Accessibility", cfg.Accessibility, { mobileFirst = "boolean", mobileUserShare = "number", lowEffectsOption = "boolean" })
 	checkShape(problems, "StartingState", cfg.StartingState, { coins = "number", pickaxeTier = "number", bagTier = "number", unlockedZone = "number", houseLevel = "number", strLevel = "number", spdLevel = "number", strXp = "number", spdXp = "number", machineLevels = "table" })
-	if type(cfg.Server) == "table" and type(cfg.Server.maxPlayers) == "number" then
-		if cfg.Server.maxPlayers ~= cfg.Server.homePlots then
-			addProblem(problems, "Server: maxPlayers(%s) 와 homePlots(%s)가 같아야 한다(플레이어마다 집 부지 1칸)", tostring(cfg.Server.maxPlayers), tostring(cfg.Server.homePlots))
+	if type(cfg.Server) == "table" then
+		local s = cfg.Server
+		if type(s.maxPlayers) == "number" and (s.maxPlayers < 1 or s.maxPlayers ~= math.floor(s.maxPlayers)) then
+			addProblem(problems, "Server.maxPlayers: 1 이상의 정수여야 한다 (%s)", tostring(s.maxPlayers))
+		end
+		-- 집 부지 수는 CEO 가 검토 중이라 미정이다(homePlotsDecided). 모양만 지키는 임시 값이므로 maxPlayers 와 같을 필요는 없다.
+		-- 플레이어마다 부지 1칸이 필요하니 부지 수가 서버 인원보다 작지 않으면 된다.
+		if type(s.maxPlayers) == "number" and type(s.homePlots) == "number" and s.homePlots < s.maxPlayers then
+			addProblem(problems, "Server: homePlots(%s)는 maxPlayers(%s) 이상이어야 한다(플레이어마다 집 부지 1칸)", tostring(s.homePlots), tostring(s.maxPlayers))
+		end
+		-- 광장 포탈은 존 수대로 있다 (기획안 v0.3: 포탈은 존 수대로 8개 그대로)
+		if type(s.portalsInPlaza) == "number" and type(cfg.Zones) == "table" and s.portalsInPlaza ~= #cfg.Zones then
+			addProblem(problems, "Server.portalsInPlaza: 존 수(%d)와 같아야 한다 (%s)", #cfg.Zones, tostring(s.portalsInPlaza))
 		end
 	end
-	if type(cfg.Security) == "table" and type(cfg.Security.speedToleranceRatio) == "number" and cfg.Security.speedToleranceRatio < 1 then
-		addProblem(problems, "Security.speedToleranceRatio: 1 이상이어야 한다")
+	-- 공개 Config.Security 에는 허용 목록 안의 키만 둔다. 보안 임계값이 여기 다시 생기면 막는다 (보안 기준 SB-SV-03).
+	if type(cfg.Security) == "table" then
+		for _, key in sortedKeys(cfg.Security) do
+			if not SECURITY_PUBLIC_KEYS[key] then
+				addProblem(problems, "Security.%s: 공개 Config 에는 보안 임계값을 두지 않는다. 서버 전용 보안 설정 모듈로 옮겨라", key)
+			end
+		end
 	end
 
 	-- 등급
@@ -1848,10 +1923,11 @@ local function runValidate(cfg: any, requireProductIds: boolean, problems: { str
 		end
 	end
 
-	-- 가챠(스텝업)
+	-- 랜덤 상자(스텝업)
 	if type(cfg.StepUp) ~= "table" or type(cfg.StepUp.banners) ~= "table" then
 		addProblem(problems, "StepUp.banners: 배너 목록이 없다")
 	else
+		checkShape(problems, "StepUp", cfg.StepUp, { displayName = "string", paidRandomItemName = "string", cycleRestartsAfterStep = "number", serverHoldsStep = "boolean" })
 		checkList(problems, "StepUp.banners", cfg.StepUp.banners, 2, SHAPES.stepUpBanner, nil, "id")
 		for bi, banner in cfg.StepUp.banners do
 			local bp = string.format("StepUp.banners[%d]", bi)
@@ -1942,9 +2018,45 @@ local function runValidate(cfg: any, requireProductIds: boolean, problems: { str
 			end
 		end
 	end
-	checkShape(problems, "Policy", cfg.Policy, { showOddsBeforePurchase = "boolean", showPityRuleAndCounterAlways = "boolean", restrictedFallback = "string", cachePolicyOnJoin = "boolean", koreaDisclosureRevenueThresholdKrw = "number" })
+	checkShape(problems, "Policy", cfg.Policy, { showOddsBeforePurchase = "boolean", showPityRuleAndCounterAlways = "boolean", restrictedFallback = "string", serverRejectsRestrictedPaidRandom = "boolean", cachePolicyOnJoin = "boolean", koreaDisclosureRevenueThresholdKrw = "number", koreaDisclosureScopeConfirmed = "boolean", koreaDisclosureExternalCheckBeforeRevenue = "boolean" })
 	checkShape(problems, "Business", cfg.Business, { developerShare = "number", devExUsdPerRobux = "number", mainPriceBandRobux = "table", passPriceBandRobux = "table", firstPurchaseRobux = "number", firstPurchaseProductIds = "table" })
 	checkShape(problems, "Ads", cfg.Ads, { rewardedVideo = "table", forcedAds = "boolean" })
+
+	-- 정책 불변 조건 (기획안 '로블록스 정책 준수' · '광고 비중', v0.2). 값이 바뀌면 법무팀 확인 없이 정책을 어기게 되므로 검사가 막는다.
+	if type(cfg.Policy) == "table" then
+		for _, key in { "showOddsBeforePurchase", "showPityRuleAndCounterAlways", "serverRejectsRestrictedPaidRandom" } do
+			if cfg.Policy[key] ~= true then
+				addProblem(problems, "Policy.%s: true 여야 한다(로블록스 유료 랜덤 아이템 정책)", key)
+			end
+		end
+	end
+	if type(cfg.CoinEggs) == "table" and cfg.CoinEggs.showOddsBeforePurchase ~= true then
+		addProblem(problems, "CoinEggs.showOddsBeforePurchase: true 여야 한다(코인 알 확률도 구매 전에 공개한다)")
+	end
+	if type(cfg.Rules) == "table" and cfg.Rules.noRewardForLikes ~= true then
+		addProblem(problems, "Rules.noRewardForLikes: true 여야 한다(좋아요를 대가로 주는 보상은 두지 않는다)")
+	end
+	if type(cfg.Ads) == "table" then
+		if cfg.Ads.forcedAds ~= false then
+			addProblem(problems, "Ads.forcedAds: false 여야 한다(강제 노출 광고는 넣지 않는다)")
+		end
+		local rv = cfg.Ads.rewardedVideo
+		if type(rv) == "table" then
+			checkShape(problems, "Ads.rewardedVideo", rv, { enabledAtLaunch = "boolean", minAge = "number", hiddenBelowMinAge = "boolean", optionalOnly = "boolean", boostDurationMinutes = "number", boostCoinMultiplier = "number", dailyLimit = "number" })
+			if rv.enabledAtLaunch ~= false then
+				addProblem(problems, "Ads.rewardedVideo.enabledAtLaunch: false 여야 한다(출시 빌드에는 광고를 넣지 않는다). 출시 후에 넣기로 정하면 이 검사와 값을 함께 바꾼다")
+			end
+			if type(rv.minAge) == "number" and rv.minAge < 13 then
+				addProblem(problems, "Ads.rewardedVideo.minAge: 13 이상이어야 한다(만 13세 미만에게는 보상형 광고를 보여 주지 않는다)")
+			end
+			if rv.hiddenBelowMinAge ~= true then
+				addProblem(problems, "Ads.rewardedVideo.hiddenBelowMinAge: true 여야 한다(만 13세 미만에게는 광고 버튼 자체를 숨긴다)")
+			end
+			if rv.optionalOnly ~= true then
+				addProblem(problems, "Ads.rewardedVideo.optionalOnly: true 여야 한다(선택형으로만 둔다)")
+			end
+		end
+	end
 
 	-- 환생 · 심연 · 시즌 · 라이브 운영
 	checkShape(problems, "Rebirth", cfg.Rebirth, { stars = "table", tokensPerRebirth = "number", sellBonusPerStar = "number", sellBonusPerMerchantLevel = "number", beyondTable = "table", feeRule = "table", resets = "table", keeps = "table", tokenTree = "table", display = "table" })
@@ -1994,7 +2106,7 @@ local function runValidate(cfg: any, requireProductIds: boolean, problems: { str
 		end
 	end
 	checkShape(problems, "LiveOps", cfg.LiveOps, { dailyQuests = "table", weeklyQuests = "table", weeklyAbyssRankingRewards = "boolean", event = "table", seasonEveryWeeks = "number", newZoneEveryWeeks = "table", questRewardKinds = "table" })
-	checkShape(problems, "Retention", cfg.Retention, { attendance = "table", playtimeRewardMinutes = "table", offlineCartSource = "string", groupLikeSellBonus = "number", zoneQuests = "table", codex = "table", leaderboards = "table", codes = "table" })
+	checkShape(problems, "Retention", cfg.Retention, { attendance = "table", playtimeRewardMinutes = "table", offlineCartSource = "string", groupJoinSellBonus = "number", zoneQuests = "table", codex = "table", leaderboards = "table", codes = "table" })
 	if type(cfg.Retention) == "table" then
 		local minutes: { any } = {}
 		if type(cfg.Retention.playtimeRewardMinutes) == "table" then
@@ -2242,7 +2354,7 @@ local function runAudit(cfg: any, warnings: { string })
 		end
 	end
 
-	-- 가챠: 확정 칸 확률 = 해당 등급 이상만 다시 100% 로 나눈 값(±0.1%p 허용), 5단계는 신화 이상 확률 2배
+	-- 랜덤 상자(스텝업): 확정 칸 확률 = 해당 등급 이상만 다시 100% 로 나눈 값(±0.1%p 허용), 5단계는 신화 이상 확률 2배
 	for _, banner in cfg.StepUp.banners do
 		for si, s in banner.steps do
 			if s.guarantee ~= nil then

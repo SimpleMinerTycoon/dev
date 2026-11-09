@@ -2,12 +2,12 @@
 
 | 항목 | 내용 |
 |---|---|
-| 대상 파일 | `src/ReplicatedStorage/Shared/Config.luau` (Studio에서는 ReplicatedStorage > Shared > Config, ModuleScript) |
-| 숫자의 원본 | `docs/SimpleMinerTycoon_기획안.md` v0.1 (2026-11-08, @정민) |
+| 대상 파일 | `src/ReplicatedStorage/Shared/Config.luau` (Studio에서는 ReplicatedStorage > Shared > Config, ModuleScript). 서버 전용 짝: `src/ServerScriptService/Server/Core/SecurityConfig.luau`(8절) |
+| 숫자의 원본 | `docs/SimpleMinerTycoon_기획안.md` **v0.3** (2026-11-09, @정민). 1~7절은 v0.1 기준으로 쓴 기록이고, v0.3에서 바뀐 것은 8절에 있다 |
 | 교차 검증 대상 | `sim/balance.py`, `sim/rebirth.py`, `sim/stepup.py` |
-| 작성 | 2026-11-09, 설계 단계. Studio는 건드리지 않았고 커밋도 하지 않았다 |
+| 작성 | 2026-11-09, 설계 단계. 같은 날 v0.3 동기화(8절). Studio는 건드리지 않았고 커밋도 하지 않았다 |
 
-기획안이 바뀌면 이 노트의 3~5절을 같이 고친다.
+기획안이 바뀌면 이 노트의 3~5절을 같이 고친다. v0.3 동기화의 변경 목록은 8절, 3절의 교차 검증 수치는 v0.1 기준이다.
 
 ## 1. 무엇을 만들었나
 
@@ -15,13 +15,13 @@
 
 | Config 위치 | 담은 것 | 기획안 절 |
 |---|---|---|
-| `Meta` `Server` `Security` `Rules` `Save` `Analytics` `Accessibility` `StartingState` | 서버 8명·집 부지 8칸, 속도 허용 1.2배·1초 검사, "하지 않는다" 규칙 14개, 프로필에 담을 항목 16개, 분석 API 용도, 모바일 80%, 시작 상태 | 월드·포탈 구조(맵 배치), 기술 구조, 첫 15분 |
+| `Meta` `Server` `Security` `Rules` `Save` `Analytics` `Privacy` `Accessibility` `StartingState` | 서버 5명·광장 포탈 8개·집 부지 임시 8칸(미정), 공개 보안 표는 `serverAuthoritative` 하나(허용 속도 비율·검사 주기는 서버 전용 모듈로 이동), "하지 않는다" 규칙 15개, 프로필에 담을 항목 16개, 분석 API 용도, 개인정보 원칙, 모바일 80%, 시작 상태 | 월드·포탈 구조(맵 배치), 기술 구조, 첫 15분 |
 | `Rarities` `OreGrades` `DepthBands` `Zones` `ZoneGrowth` `Ores` `Mining` | 등급 7개, 광석 등급 배율·리스폰(15/30/60초), 깊이 3구간(거리·등급 구성), 존 8개(영문 id·한글 이름·포탈 비용·필요 총 Lv·권장 곡괭이), 광석 24종(가치/HP/무게), 존 성장 규칙(×8/×4/×1.25/×17.5), 채광 범위 10스터드·홀드 입력 | 코어 루프, 월드·포탈 구조 |
 | `Pickaxes` `RarePickaxes` `RarePickaxeRules` | 곡괭이 16단계, 희귀 곡괭이 4등급(배율·더블 드롭·효과), 중복 +5%·최대 5회 | 곡괭이 |
 | `Bags` `Movement` `Stats` | 가방 14단계, 이동 공식 상수와 표의 예시값, XP 곡선(20 XP·×1.12)·근력 +1%/Lv | 가방과 무게, 근력·스피드 |
 | `Machines` `MachineBoosts` `Houses` | 기구 공식 상수(×1.3·×1.55)와 예시표, 기구 속도 배율 8단계, 집 8레벨 | 근력·스피드와 훈련 기구, 집 |
 | `Pets` `CoinEggs` `Camp` | 펫 7등급(가방 보너스·자동 채광력·획득처·존 보정), 코인 알 가격(존별)·확률, 캠프 규칙 | 펫 |
-| `StepUp` `GamePasses` `DevProducts` `Policy` `Business` `Ads` | 스텝업 2배너(단계·가격·확정 칸·확률·천장 50), 패스 6종, 개발자 상품, 정책·매출 숫자, 광고 규칙 | 가챠와 수익화 |
+| `StepUp` `GamePasses` `DevProducts` `Policy` `Business` `Ads` | 스텝업 랜덤 상자 2배너(단계·가격·확정 칸·확률·천장 50), 패스 6종, 개발자 상품, 정책·매출 숫자, 광고 규칙(보상형 광고는 출시 빌드 제외) | 랜덤 상자(유료 랜덤 아이템)와 수익화 |
 | `Rebirth` `Abyss` `Season` `LiveOps` | ★1~10 표·★11+ 규칙·토큰 트리 6노드·표시 방식, 끝없는 심연, 시즌 30단계, 운영 주기 | 장기 플레이 |
 | `Retention` `Tutorial` `First15` `Benchmarks` | 출석·플레이타임·퀘스트·도감·리더보드, 튜토리얼 보상 100코인, 첫 15분 6단계, 시뮬레이션 기대값(무과금 존 진입 상태 등) | 리텐션 장치, 첫 15분, 밸런스 검증 |
 | `Roadmap` `Rollout` `ById` `Formulas` | 5단계·게이트 4개·기능 스위치, id 조회표, 공식 21개 | 개발 로드맵과 리스크, 기술 구조 |
@@ -60,6 +60,7 @@ if Config.isFeatureEnabled("Pets") then ... end       -- 지금 단계(Config.Ro
 4. **기획안 표의 반올림 값을 다시 계산해서 덮어쓰지 않는다.** 파이썬 `round()`는 .5를 짝수로 반올림해서 Luau의 `math.round`와 다른 칸이 있다(3절 D3~D5).
 5. **동결되어 있다.** 바꿔야 하는 표는 `table.clone`해서 쓴다.
 6. 숫자를 바꿀 때는 `Config.Meta.configVersion`을 올리고 `Config.validate()`와 `Config.audit()`를 돌린다. `validate()`는 오류(필수 필드, 확률 합, 단조 증가, 참조 오류)를, `audit()`는 기획안 규칙에서 벗어난 곳(성장 배율, 예시값, 합계)을 경고로 돌려준다. `validate({ config = 후보표 })`로 밸런스 패치 후보를 미리 검사할 수 있다.
+7. **보안 임계값은 Config에 넣지 않는다.** 이 파일은 모든 클라이언트로 복제된다. 이동 검사의 허용 비율·검사 주기와 앞으로 생길 슬랙·유예·점수·킥 기준은 서버 전용 모듈(8.3절)에 둔다. `validate()`가 `Config.Security`에 허용 목록 밖의 키가 생기면 막는다. 코드 목록처럼 서버만 알아야 하는 값도 같다.
 
 ### 지금 단계(1주 차 프로토타입)에 필요한 값
 
@@ -67,7 +68,7 @@ if Config.isFeatureEnabled("Pets") then ... end       -- 지금 단계(Config.Ro
 |---|---|
 | 존 1 광석 3종·리스폰·깊이 | `Zones[1]`, `Ores[1..3]`, `OreGrades[*].respawnSeconds`, `DepthBands` |
 | 홀드 채광·서버 검사 | `Mining.rangeStuds`(10), `Mining.holdInputs`, `Formulas.swingDamage`, `Formulas.hitsToBreak`, 곡괭이 `swingInterval` |
-| kg 가방·무게 감속 | `Bags[1..3]`, `Movement`, `Formulas.walkSpeed`, `Security.speedToleranceRatio`(1.2) |
+| kg 가방·무게 감속 | `Bags[1..3]`, `Movement`, `Formulas.walkSpeed`, 서버 전용 `SecurityConfig.Move.SPEED_MULT`(1.2, 8.3절) |
 | 판매·업그레이드 | `Pickaxes[2]`(25코인), `Bags[2..3]`(15·80코인), `Formulas.sellMultiplier({})` = 1 |
 | 저장 | `StartingState`, `Save.profileContents` |
 | 15분 테스트 | `First15` 1~3·5단계(`Roadmap`의 `Prototype` 기능) |
@@ -75,6 +76,8 @@ if Config.isFeatureEnabled("Pets") then ... end       -- 지금 단계(Config.Ro
 기구가 아직 없으면 근력·스피드는 시작 값에 머문다. 기획안과 시뮬레이터의 시작은 Lv 1(합 2, 가득 찬 가방 49% 감속)이고, 이때 데미지 배율은 ×1.01(공식 `1 + 0.01 × Lv`)이라 돌 곡괭이(8 × 1.01)는 돌(HP 8)을 한 방에 깨고 낡은 곡괭이(4 × 1.01)는 2타가 걸린다. 기획안의 "돌 곡괭이에서 한 방" 설명과 맞는다. (같은 폴더의 아키텍처 안 B는 1주 차에 0·0 고정을 제안한다. 7절 X6.)
 
 ## 3. 기획안 ↔ 시뮬레이터 교차 검증
+
+> v0.1 기획안 기준으로 한 검증 기록이다(이 PC의 임시 Luau 해석기로 돌렸다). v0.3 동기화 뒤의 검증은 8.5절.
 
 ### 3.1 방법
 
@@ -126,14 +129,14 @@ if Config.isFeatureEnabled("Pets") then ... end       -- 지금 단계(Config.Ro
 
 | # | Config 위치 | 가정 | 근거 |
 |---|---|---|---|
-| A1 | `Server.maxPlayers` | 서버 8명. 현재 Studio 설정은 50명이라 맞춰야 한다 | 기획안 맵 배치, GAME_DESIGN §4 |
+| A1 | `Server.maxPlayers` | ~~서버 8명~~ → v0.3에서 **5명**으로 확정(8.1절 C1). 플레이스 설정(크리에이터 허브)도 5명으로 확인됨 | 기획안 v0.3 맵 배치, GAME_DESIGN §4 |
 | A2 | `DepthBands` | 거리 50/130/240은 대표값이다. 구간 경계·노드 수·밀도는 정하지 않았다 | 레벨 디자인(디자인팀)이 정할 일 |
 | A3 | `Mining.doubleDropAddsWeight` | 더블 드롭은 가치만 늘리고 가방 무게는 늘리지 않는다 | `balance.py trip()` |
 | A4 | `RarePickaxeRules`, `Formulas.rarePickaxeMultiplier` | 중복 +5%는 등급 배율에 `(1 + 0.05 × 횟수)`를 곱한다(합연산), 최대 5회 | 문서에 합산 방식이 없다 |
 | A5 | `CoinEggs.luckTakesFromRarity` | "행운의 알"이 올린 영웅 확률(+0.5%p/Lv)만큼 일반 확률에서 뺀다 | 표시 확률의 합이 100%여야 한다 |
 | A6 | `Camp.minedOreGrade`, `Camp.appliesSellMultiplier` | 캠프 펫은 그 존의 일반 광석만 캐고, 수레 정산에도 판매 배율이 붙는다 | `balance.py passive_rate()` |
 | A7 | `StepUp.banners[*].pity` | 천장 칸은 신화를 정확히 주고, 신화 이상을 얻으면 카운터가 0이 된다 | `stepup.py` |
-| A8 | `Formulas.sellMultiplier` | 판매 배율은 (2배 코인) × (VIP 1.2) × (환생 `1 + 0.3★ + 0.02×토큰`) × (`1 + 집 보너스`) 곱연산. 코인 부스트와 그룹·좋아요 보너스도 곱연산으로 붙인다 | 앞의 4개는 `sell_mult()`와 `rebirth.py`. 뒤의 2개는 기획안에 합성 규칙이 없다 |
+| A8 | `Formulas.sellMultiplier` | 판매 배율은 (2배 코인) × (VIP 1.2) × (환생 `1 + 0.3★ + 0.02×토큰`) × (`1 + 집 보너스`) 곱연산. 코인 부스트와 그룹 가입 보너스도 곱연산으로 붙인다 | 앞의 4개는 `sell_mult()`와 `rebirth.py`. 뒤의 2개는 기획안에 합성 규칙이 없다 |
 | A9 | `Rebirth.tokenTree` | 캠프 확장 외 노드는 레벨당 토큰 1개 | `rebirth.py`: 토큰 1개 = 판매 +2% |
 | A10 | `Tutorial.startingPets` | 튜토리얼 펫은 일반 등급, 존 1 부화 | `balance.py` 시작 상태 |
 | A11 | `Abyss.perFloor.weightGrowth` | "무게 +3%"는 층별 복리(×1.03). 기준 광석은 존 8, 첫 층의 배율(×1인지 ×2.2인지)은 미정 | ×2.2·×2와 같은 층별 표기 |
@@ -144,15 +147,21 @@ if Config.isFeatureEnabled("Pets") then ... end       -- 지금 단계(Config.Ro
 | A16 | `Roadmap.phases[*].features`, `Rollout.currentPhase` | 어느 기능이 어느 단계에서 켜지는지는 로드맵 그림과 본문에서 읽었다. 튜토리얼은 프로토타입, 리텐션 장치·일일/주간 퀘스트·코드는 단계 미배정 | 로드맵 그림, "출시 빌드에서 빠지는 것" |
 | A17 | `First15.milestones[*].step` | 온보딩 퍼널 단계 번호 1~6은 마일스톤 순서대로 붙였다 | LogOnboardingFunnelStepEvent |
 | A18 | 영문 id 전부 | 영문 id는 개발팀이 정했다. 저장 키가 되므로 확정 전에 검토가 필요하다. 존 6 `CrystalChasm`은 "끝없는 심연(Abyss)"과 헷갈리지 않게 골랐다 | 이름 규칙: PascalCase, 한글 이름은 `name` |
-| A19 | `Business.targetAgeGroup` 등 | 기획안의 결정 사항(타깃 10대, 박리다매)을 값으로 옮겼다 | 결정 사항 |
+| A19 | `Business.targetAgeGroup` 등 | 기획안의 결정 사항(타깃 10대, 저가 상품 중심의 가격 정책)을 값으로 옮겼다 | 결정 사항 |
 | A20 | 영어 표시 | Config에는 한글 `name`과 영문 id만 있다. 영어 표시는 id를 키로 한 번역표로 붙인다 | "한국어·영어 동시 출시" |
+| A21 | `Server.homePlots`, `homePlotsDecided` | 집 부지 수는 정해지지 않았다. 8은 모양을 지키려는 임시 값이고 `homePlotsDecided = false`. 조건은 `homePlots >= maxPlayers` | 기획안 v0.3 '맵 배치'(CEO 검토 중, 2주 차 집 작업 전에 결정) |
+| A22 | `Ads.rewardedVideo.enabledAtLaunch`, `hiddenBelowMinAge` | 출시 빌드에는 보상형 광고가 없다(false). 출시 후에 켜는 방법은 기획안에 없어, 켤 때 값과 `validate()`의 검사를 함께 바꾸게 했다 | 기획안 v0.2 '광고' |
+| A23 | `Policy.koreaDisclosureScopeConfirmed` | 한국 확률 공개 의무의 적용 범위는 확인 전(false). 확인되면 true | 기획안 v0.2 |
+| A24 | `Privacy` | 개인정보 처리 원칙을 불리언 둘과 대외 문구 하나로 옮겼다 | 기획안 v0.2 |
+| A25 | `StepUp.displayName`, `paidRandomItemName` | 화면 이름은 '스텝업 랜덤 상자'·'랜덤 상자'. 배너 이름('프리미엄 펫 알', '곡괭이 상자')은 기획안 표 그대로 | 기획안 v0.2 |
+| A26 | 서버 전용 `SecurityConfig.Move` | `SPEED_MULT`·`WINDOW` 이름은 보안 기준서 §4.3을 따랐다. 기획안의 '1초마다 검사'를 검사 창과 주기가 같은 1초로 읽었다 | 보안 기준서 §4.3, 안 A D9 |
 
 ## 5. 확인이 필요한 질문 (PM·CEO)
 
 1. D1: 곡괭이 상자 3단계 확정 칸을 71.1 / 24.5 / 4.4로 정했다. 71.11 / 24.44 / 4.45처럼 소수 둘째 자리로 표시하는 쪽이 좋은가?
 2. I1: 5로벅스 첫 결제 상품을 "기구 x2, 펫 알 1단계, 곡괭이 1단계" 3종으로 둘 것인가? 곡괭이 상자 1단계를 5로벅스로 내릴지, 문구를 고칠지 정해야 한다.
 3. 프로토타입은 존 1만 있는데 첫 15분 흐름의 마지막 단계는 "포탈 2 해금(400코인, 총 Lv 10)"이다. 존 2가 없으니 해금 연출까지만 넣을지 정해야 한다. 기구·펫·상품이 나오는 4단계도 같은 문제다(`First15.milestones[*].feature`가 아직 꺼진 기능을 가리킨다).
-4. A1: 플레이스의 서버 인원을 50명에서 8명으로 바꾸는 시점(Studio 작업이라 디자인 단계에서는 하지 않았다).
+4. ~~A1: 플레이스의 서버 인원을 50명에서 8명으로 바꾸는 시점~~ → 해결: v0.3에서 5명으로 정해졌고 CEO가 크리에이터 허브에서 바꿨다(GAME_DESIGN §4). 새 질문은 8.6절.
 5. A11·A12: 끝없는 심연의 첫 층 배율, 곡괭이 강화의 기본 비용, 심연 결정 지급량.
 6. A13·A16: 출석·플레이타임·퀘스트·코드를 어느 단계에 넣을 것인가. 일차별 보상표가 필요하다.
 7. A18: 영문 id 목록(특히 저장 키가 되는 것) 승인.
@@ -162,9 +171,9 @@ if Config.isFeatureEnabled("Pets") then ... end       -- 지금 단계(Config.Ro
 
 - **실제 Luau 컴파일러와 타입 검사기는 돌리지 못했다.** Studio를 건드리지 않는 단계라 파이썬 해석기로만 실행했다. 구문은 해석기가 통과했지만 Studio의 Script Analysis(`--!strict`)가 경고를 낼 수 있다. 첫 작업으로 Studio에 이 파일을 ReplicatedStorage > Shared > Config로 옮겨 `require`하고 `Config.assertValid()`와 `Config.audit()`가 빈 결과인지, Script Analysis에 오류가 없는지 확인한다. 숫자는 기획안·시뮬레이터와의 대조 6,988건을 통과했으니, Studio에서 문제가 나면 구문·타입 경고부터 본다.
 - 임시 검증 스크립트(해석기, 기획안 표 파서, 대조·변이 테스트)는 세션 임시 폴더에 있다. 저장소에는 넣지 않았다. 기획안이 계속 바뀌므로 필요하면 `departments/dev/tools/`로 옮겨 다시 돌릴 수 있게 정리한다.
-- 파일이 크다(2,411줄, 약 110,000자). 그중 검사 구간(`validate`·`audit`, 약 46,000자)은 클라이언트가 쓰지 않는다. Studio 입력 도구가 한 번에 못 받거나 크기가 부담되면 검사 구간을 `ConfigCheck` 모듈로 분리한다(7절 X1과 같은 방향).
+- 파일이 크다(2,523줄, 약 117,000자. v0.3 동기화 전에는 2,411줄). 그중 검사 구간(`validate`·`audit`, 약 49,000자)은 클라이언트가 쓰지 않는다. Studio 입력 도구가 한 번에 못 받거나 크기가 부담되면 검사 구간을 `ConfigCheck` 모듈로 분리한다(7절 X1과 같은 방향).
 - 확률·가격·상품 ID는 출시 점검 게이트(`Config.assertValid({ requireProductIds = true })`)에서 다시 확인한다. 게임 패스·개발자 상품을 Creator Hub에서 만든 뒤 `assetId`를 채운다.
-- 기획안이 바뀌면: Config의 해당 칸 수정 → `configVersion` 증가 → `validate()`·`audit()` → 3~5절 갱신 순서로 한다.
+- 기획안이 바뀌면: Config의 해당 칸 수정 → `configVersion` 증가 → `validate()`·`audit()` → 3~5절 갱신 → 8절처럼 변경 기록 순서로 한다. 보안 임계값은 Config가 아니라 서버 전용 모듈에 넣는다.
 
 ## 7. 아키텍처 안 B(`architecture-B.md`)와의 정합
 
@@ -181,3 +190,107 @@ if Config.isFeatureEnabled("Pets") then ... end       -- 지금 단계(Config.Ro
 | X7 | 튜토리얼 단계별 보상 5/10/10/15/25/35 = 100 | `Tutorial.rewardCoins = 100`(합계만) | 합계는 같다. 분배표는 안 B의 `Config.Tutorial`이 갖는다 |
 | X8 | 기획안에 없는 엔지니어링 값을 Config에 둔다: 리모트 이름·레이트 리밋, 속성·태그 이름, 저장 설정, UI 토큰, 채광 구현 상수(`RangeSlack` 등), 노드 최소 개수 | 기획안에 없는 값은 넣지 않았다 | 안 B의 자식 모듈이 갖는다. 이름이 겹치지 않는다 |
 | X9 | 시작 상태 `Player.Start = { Coins, PickaxeTier, BagTier, ZoneMax }`, 기구 `MachineLevels = { Str = 1, Spd = 1 }` | `StartingState`(필드 이름이 다름), `machineLevels = { BenchPress = 1, Treadmill = 1 }` | 값은 같다. 이름 규칙(X2)에 맞춰 하나로 한다 |
+
+## 8. v0.3 동기화 (2026-11-09)
+
+기획안 v0.3(서버당 5명)과 정보보안팀의 Config 검토(`departments/security/reviews/2026-11-09-config-review.md` 발견 1)에 Config를 맞췄다. 1~7절은 v0.1 기준 기록이라 그대로 두고, 낡은 사실만 그 자리에서 고쳤다.
+
+| 항목 | 내용 |
+|---|---|
+| 기준 | 기획안 v0.3의 변경 기록: v0.2(법무 문구·'랜덤 상자' 용어, 좋아요 보상 제외, 보상형 광고 출시 제외, 제한 유저 서버 거부, 개인정보 원칙), v0.3(서버당 5명, 집 부지 수 미정, 포탈 8개 그대로). 숫자와 게임 규칙은 v0.2에서 바뀌지 않았다 |
+| 건드린 파일 | `Config.luau`, 이 노트, 새 파일 `src/ServerScriptService/Server/Core/SecurityConfig.luau`(서버 전용) |
+| 하지 않은 것 | Studio는 건드리지 않았고 커밋도 하지 않았다. 다른 부서·다른 팀 문서는 고치지 않았다(8.4절에 목록) |
+| `Meta` | `docVersion` "0.1" → "0.3", `docDate` "2026-11-08" → "2026-11-09", `configVersion` 1 → 2 |
+| 크기 | 2,411줄 → 2,523줄. 내보낸 타입 34개 그대로, 최상위 표 43개 → 44개(`Privacy` 추가) |
+
+### 8.1 바뀐 것 (이전 → 이후)
+
+| # | Config 위치 | 이전 | 이후 | 근거 |
+|---|---|---|---|---|
+| C1 | `Server.maxPlayers` | 8 | **5** | v0.3 서버당 5명. 크리에이터 허브 설정이 5명이다(GAME_DESIGN §4). "Studio 설정은 50명" 주의 문구를 지웠다 |
+| C2 | `Server.homePlots` | 8 (`maxPlayers`와 같아야 함) | 8, **임시 값**. 새 필드 `homePlotsDecided = false` | v0.3: 집 부지 수는 CEO 검토 중(2주 차 집 작업 전에 결정). 코드와 맵에 부지 수를 직접 쓰지 말고 이 값이나 맵에 놓인 부지 수에서 읽는다. 확정되면 값을 고치고 `homePlotsDecided = true` |
+| C3 | `validate()` 서버 검사 | `maxPlayers == homePlots` | `homePlots >= maxPlayers`(플레이어마다 부지 1칸), `maxPlayers`는 1 이상의 정수, `portalsInPlaza == #Zones`(포탈은 존 수대로) | v0.3 |
+| C4 | `Security.speedToleranceRatio` | 1.2 (공개 Config) | 삭제 → 서버 전용 `SecurityConfig.Move.SPEED_MULT = 1.2` | 보안 검토 발견 1, 보안 기준 SB-SV-03 |
+| C5 | `Security.speedCheckIntervalSeconds` | 1 (공개 Config) | 삭제 → 서버 전용 `SecurityConfig.Move.WINDOW = 1` | 위와 같음 |
+| C6 | `Security` 표 | 키 3개 | 키 1개 `serverAuthoritative`. `validate()`가 허용 목록(`SECURITY_PUBLIC_KEYS`) 밖의 키가 생기면 막는다 | 슬랙·유예·점수 같은 값이 같은 표에 다시 붙는 것을 막는다(검토가 지적한 '패턴'). 옛 `speedToleranceRatio < 1` 검사는 `SecurityConfig.validate()`로 옮겼다 |
+| C7 | `Rebirth.keeps` | `"GachaPickaxes"` | `"RandomBoxPickaxes"` | v0.2 용어. 코드·저장 데이터가 아직 없어 이름을 바꿨다 |
+| C8 | `Roadmap.phases[2].features` | `"StepUpGacha"` | `"StepUpRandomBox"` | 위와 같음. `Config.isFeatureEnabled("StepUpRandomBox")` |
+| C9 | `StepUp` | (없음) | `displayName = "스텝업 랜덤 상자"`, `paidRandomItemName = "랜덤 상자"` | v0.2: 화면·대외 글에서 쓰는 이름 |
+| C10 | 주석의 '가챠' 표기 8줄 | `§가챠와 수익화` 인용 4곳(`Rules`, 2.7·2.8 머리글, `Policy`), `2.7 가챠(스텝업)`, 확정 구매·벤치마크·`validate()`·`audit()` 주석 | `§랜덤 상자(유료 랜덤 아이템)와 수익화`, `2.7 랜덤 상자(스텝업)`, '랜덤 상자' | 기획안 섹션 이름 변경 |
+| C11 | `Retention.groupLikeSellBonus` | 0.05, "그룹·좋아요 보상" | `groupJoinSellBonus` = 0.05, "그룹 가입 보상" | v0.2: 좋아요(평가) 대가 보상 제외 |
+| C12 | `SellMultiplierInput.groupLikeBonus` | `boolean?` | `groupJoinBonus`. `Formulas.sellMultiplier`도 같이 | 위와 같음 |
+| C13 | `Rules.noRewardForLikes` | (없음) | true (규칙 14 → 15개) | v0.2 |
+| C14 | `Ads.rewardedVideo` | `minAge` 13, `optionalOnly`, 30분 ×1.5, 하루 3회 | 같은 값 + `enabledAtLaunch = false`, `hiddenBelowMinAge = true` | v0.2: 보상형 광고는 출시 빌드에서 제외하고 만 13세 미만에게 숨긴다. 출시 후에 쓸 값은 지우지 않았다 |
+| C15 | `Policy.serverRejectsRestrictedPaidRandom` | (없음) | true. `restrictedFallback = "ConfirmedPurchaseTab"` 바로 아래 | v0.2: 제한 유저의 랜덤 상자 구매를 서버에서도 거부 |
+| C16 | `Policy.koreaDisclosureScopeConfirmed`, `koreaDisclosureExternalCheckBeforeRevenue` | (없음) | false, true. 1억원 임계값은 그대로 | v0.2: '해당하지 않는다' 단정을 '현재 비해당으로 보이나 확인 중'으로 완화, 매출 전에 외부 전문가 확인 |
+| C17 | `Privacy` | (없음) | `storeInsideRobloxOnly = true`, `sendUserIdOrChatToExternalServer = false`, `publicWording = "게임 진행 정보만 Roblox 안에 저장"` | v0.2 개인정보 처리 원칙 |
+| C18 | `Business` 주석 | '박리다매' | '저가 상품 중심의 가격 정책' | v0.2 표현 변경. 값(5~199로벅스)은 그대로 |
+| C19 | `Retention.codes` 주석 | "운영 때 채운다" | 실제 코드는 여기에 채우지 않고 서버 전용 모듈에 둔다 | Config는 모든 클라이언트로 복제된다(보안 기준 §1: 코드 목록은 서버 전용) |
+| C20 | 머리글 | 규칙 7개, 원본 v0.1 | 규칙 8~10 추가(보안 임계값·서버만 아는 값은 두지 않는다, 플레이어에게 보이는 이름은 '랜덤 상자'), 이름 변경은 이번 한 번뿐이라는 안내, 원본 v0.3 | |
+
+바꾸지 않은 것: `Config.StepUp`이라는 키 이름(기획안이 '스텝업'을 단계별 가격 구조의 내부 용어로 남겼다), 배너 id `PetEgg`·`PickaxeCrate`와 배너 이름('프리미엄 펫 알', '곡괭이 상자'), `ConfirmedPurchase` 종류와 상품 id, 저장 키 목록 `Save.profileContents`(`Gacha`가 들어 있지 않았다). 숫자·확률표·가격은 하나도 바뀌지 않았다. 파싱한 데이터 44개 표를 이전 버전과 비교하면 차이는 `Meta` 3건과 C1~C17에서 온 17건, 모두 20건(추가 11, 삭제 3, 값 변경 6)뿐이다.
+
+### 8.2 `validate()`에 새로 생긴 검사
+
+- 형태 검사: `Server.homePlotsDecided`, `Privacy`, `StepUp`(`displayName` 등), `Policy`와 `Ads.rewardedVideo`의 새 필드, `Rules.noRewardForLikes`, `Retention.groupJoinSellBonus`.
+- 서버 검사(C3)와 공개 `Security` 허용 목록 검사(C6).
+- 정책 불변 조건. 값이 바뀌면 법무 확인 없이 정책을 어기게 되는 것을 막는다: `Policy.showOddsBeforePurchase`·`showPityRuleAndCounterAlways`·`serverRejectsRestrictedPaidRandom`과 `CoinEggs.showOddsBeforePurchase`는 true, `Rules.noRewardForLikes`는 true, `Ads.forcedAds`는 false, `Ads.rewardedVideo`는 `enabledAtLaunch == false`·`minAge >= 13`·`hiddenBelowMinAge == true`·`optionalOnly == true`. 광고를 출시 후에 넣기로 정하면 값과 이 검사를 함께 바꾼다(오류 메시지에도 적었다).
+- `Config.audit()`는 바꾸지 않았다(주석 한 줄뿐). 집 부지 수 미정은 audit 경고로 내지 않았다. 경고가 늘 남으면 'audit()가 빈 결과인지' 보는 점검이 항상 실패하기 때문이다. 집 작업 전에 `homePlotsDecided`를 확인한다.
+
+### 8.3 서버 전용 `SecurityConfig` (새 파일)
+
+| 항목 | 내용 |
+|---|---|
+| 레포 경로 | `departments/dev/src/ServerScriptService/Server/Core/SecurityConfig.luau` |
+| Studio 경로 | `ServerScriptService.Server.Core.SecurityConfig`(아키텍처 안 A 결정 D9). 보안 기준서 §1과 보안 검토는 `ServerStorage/Security/SecurityConfig`를 적었다. 둘 다 서버 전용이라 보안 요건은 같다. **최종 경로는 PM이 정한다.** 옮길 때는 파일 위치만 바꾸고 내용과 모듈 이름은 그대로 둔다 |
+| 내용 | `Move.SPEED_MULT = 1.2`(허용 속도 배율, 기획안 '허용 속도의 120%'), `Move.WINDOW = 1`(속도 검사 창이자 주기, 초, 기획안 '1초마다'), `validate()`, `assertValid()`. 불러오면 동결 |
+| 옛 이름 → 새 이름 | `Config.Security.speedToleranceRatio` → `SecurityConfig.Move.SPEED_MULT`, `Config.Security.speedCheckIntervalSeconds` → `SecurityConfig.Move.WINDOW` |
+| 이름 방식 | 보안 기준서 §4.3의 `Move` 묶음 이름(`SPEED_MULT`, `WINDOW`)을 썼다. 안 A는 평평한 대문자 이름(`KICK_ENABLED`, `GLOBAL_RATE`)이고 기준서는 묶음(`Move`·`Enforce`)이다. 하나로 정하는 것은 PM 계획의 일이다 |
+| 값을 더 채우지 않은 이유 | 슬랙·유예·점수·킥 기준의 초깃값은 정보보안팀 기준서가 정하고 레드팀 결과로 조정한다. 개발팀이 미리 복사하면 두 곳이 어긋난다. 구현 단계에서 기준서(§4.3, §9.2)의 값을 옮긴다. 파일 머리글에 앞으로 들어올 묶음(`Move` 확장, `Mining` 거리 여유, `Rate`, `Enforce`, `Owners`)을 적어 두었다 |
+| 사용 | 서버 스크립트에서만 `require`. 서버 시작 시 `SecurityConfig.assertValid()` 1회. 클라이언트로 복제되는 곳(ReplicatedStorage 등)에 두지 않는다 |
+| 공개 Config에서의 언급 | 공개 `Config.luau` 소스에는 이 모듈 이름을 적지 않았다(주석 포함). 보안 기준 §14.2의 '클라이언트 복제 컨테이너' 검색(`SecurityConfig` 등 14개 토큰 0건)이 소스 텍스트 전체를 보기 때문이다. 공개 Config 쪽에서 이름과 위치를 알려 주는 곳은 이 노트뿐이다 |
+
+### 8.4 이 노트가 고치지 못한 곳 (PM이 정리할 것)
+
+옛 이름과 8명 가정이 아래 문서에 남아 있다. 맡은 파일이 아니라 건드리지 않았다. 숫자는 해당 단어가 있는 행의 수다.
+
+| 문서 | 남은 것 |
+|---|---|
+| `dev/docs/architecture-A.md` | '가챠' 8행. 특히 예약 리모트 이름 `GachaBuy`(1027행), `Config.Gacha`(2889행. 실제 Config에는 없고 `Config.StepUp`이 있다), 프로필 주석 `[가챠]`(692행), `Group` 판매 승수의 "그룹·좋아요 보상"(1999행). 8명 가정 11행 |
+| `dev/docs/architecture-B.md` | '가챠' 6행(83, 357, 427, 1024, 1604행 등), "그룹·좋아요 보상(+5%)"(977행). 8명 가정 7행 |
+| `design/docs/ui-ux-spec.md` | '가챠' 3행. 특히 화면 id `kind = "gacha"`(1000행)와 Shop 탭 `gacha`(1711행)는 코드 이름이 되므로 `randombox` 계열로. 화면에 보이는 문구에 '가챠'가 없는지도 확인 |
+| `design/docs/zone1-level-design.md` | '가챠 희귀 곡괭이'(831행). 8명 가정 11행(광석 노드 수는 8명 기준으로 계산됨) |
+| `security/*` | 기준서 '가챠' 9행·8명 가정 3행, 위협 모델 3행, 레드팀 계획 3행. 보안 검토 기록 `reviews/2026-11-09-config-review.md`의 발견 1은 이 동기화로 처리됐다(기록 갱신은 정보보안팀 몫) |
+
+### 8.5 검증
+
+Luau 실행기와 분석기가 이 PC에 없어 `validate()`·`audit()` 코드를 직접 돌리지는 못했다. 대신 파이썬(`python -I -X utf8`, 스크립트는 세션 임시 폴더)으로 아래를 했다.
+
+| 검사 | 결과 |
+|---|---|
+| Config의 데이터 구간(최상위 표 44개)을 읽는 작은 Luau 표 파서 | 전부 읽힘. 지원하지 않는 문법이 나오면 오류를 내게 해서 조용히 넘어가지 않는다 |
+| 확률표 12개의 합 | 모두 정확히 10000bp: 깊이 구간 3, 코인 알 1, 펫 알(기본·5단계·확정 칸 2), 곡괭이 상자(기본·5단계·확정 칸 2) |
+| 단조성(`validate()`와 같은 규칙) 83건 | 광석 등급, 깊이, 존, 곡괭이, 가방, 기구 배율, 집, 펫 등급, 스텝업 가격과 회당 단가, 환생, 코인 알 가격, ★ 색 구간 등. 모두 통과 |
+| 참조 무결성과 불변 조건 273건 | 존의 광석 id·등급 자리, 등급 id, 상품 33개의 id 중복 없음, 시즌 상품, 첫 15분의 상품·구매 단계·기능, 로드맵 기능 중복 없음, 과금 프로필 합계 204·1,855 등 통과 |
+| `validate()` 소스의 형태 검사와 데이터 | `checkShape` 리터럴과 `SHAPES`·`checkList` 호출을 읽어 데이터와 대조(형태 197, 목록 21). 이름을 바꾼 필드(`groupJoinSellBonus` 등)가 형태 검사와 데이터에서 같다 |
+| 코드의 이름 참조 312건 | `cfg.X.y`·`Config.X.y`·`passById`·`productById`·`input.*`가 가리키는 이름이 모두 존재. 지운 이름을 가리키는 코드 없음 |
+| 보안 기준 §14.2 토큰 | 공개 `Config.luau`에서 `SPEED_MULT`, `SLACK`, `GRACE`, `KICK`, `BanAsync`, `ALLOW`, `OWNER`, `WEBHOOK`, `SECRET`, `PASSWORD`, `ROBLOSECURITY`, `HONEYPOT`, `SecurityConfig`, `Random.new` 0건(대소문자 구분, 주석 포함), 8자리 이상 숫자 0건 |
+| 블록·괄호 균형 | 이전 버전과 비교한 증감이 블록 0, `()` 0, `{}` 0, `[]` 0. `then`=`if`+`elseif`, `do`=`for`+`while` |
+| 이전 버전(git HEAD)과 데이터 비교 | 차이 20건(추가 11, 삭제 3, 값 변경 6)이 모두 8.1절의 의도한 변경 |
+| 기획안 v0.3 대조 | 표와 문장에서 읽은 값 724개가 Config와 같다. 다른 것은 이미 알려진 D1(곡괭이 상자 3단계 확정 칸 전설 24.4% ↔ 24.5%, 기획안 합이 99.9%) 하나뿐 |
+| 변이 테스트 | 일부러 깨뜨린 Config 21종(확률 합, 단조성, 보안 키 재유입, 금지 토큰, 8자리 숫자, 정책 불변 조건, 지운 이름 참조, 필수 필드 삭제, SecurityConfig 값·동결 등)과 기획안 대조 7종을 모두 잡았고 정상 파일은 통과했다 |
+| 남은 옛 이름 | `Config.luau`와 `SecurityConfig.luau`에서 `Gacha`, `가챠`, `groupLike`, `8명`, `maxPlayers = 8`, `speedToleranceRatio`, `speedCheckIntervalSeconds`, `박리다매` 0건. `좋아요`는 '좋아요를 대가로 주는 보상은 두지 않는다'는 설명 4곳에만 있다 |
+
+한계: Luau 컴파일과 `--!strict` 타입 검사는 하지 못했다. Studio에 올릴 때 첫 일로 Script Analysis 오류가 없는지, `Config.assertValid()`·`SecurityConfig.assertValid()`가 통과하는지, `Config.audit()`가 빈 결과인지 확인한다.
+
+### 8.6 열린 질문 (PM·CEO)
+
+1. **집 부지 수**(CEO, 2주 차 집 작업 전): 정해지면 `Server.homePlots`와 `homePlotsDecided = true`를 고친다. 지금 8은 임시 값이다.
+2. **`SecurityConfig` 최종 경로와 이름 방식**(PM): `ServerScriptService.Server.Core.SecurityConfig`(안 A)와 `ServerStorage/Security/SecurityConfig`(보안 기준서) 중 하나, 그리고 `Move.SPEED_MULT` 묶음 방식과 안 A의 평평한 대문자 방식 중 하나.
+3. **안 A·B가 공개 Config에 적은 보안 상수**(PM): 안 A의 `Config.Movement`(속도 검사 상수 `CHECK_INTERVAL`·`TOLERANCE_RATIO`·`WINDOW_SAMPLES`·`SLACK_STUDS` 등, A 7.2절)와 `Config.Mining.REACH_SLACK_STUDS`, 안 B의 `Player.AntiSpeed`(`Tolerance`·`SlackStuds`·`GraceSeconds` 등)와 `RangeSlack`은 보안 검토 발견 1과 같은 패턴이다. 계획이 이 값들을 서버 전용 모듈(`Move`·`Mining` 묶음)로 옮겨 적어야 한다. 이 동기화로 공개 `Config.luau`에는 이런 값이 없고, `validate()`가 `Config.Security`에 다시 생기는 것을 막는다.
+4. **출시 전 내용의 클라이언트 노출**(PM과 정보보안팀): 보안 기준 SB-SV-05는 출시 전 콘텐츠(존 6~8 광석 값, 미공개 이벤트 등)를 클라이언트로 내려보내지 말라고 한다. 지금 공개 Config는 존 1~8, 심연, 시즌, ★1~10의 값을 모두 담고 있고 모든 클라이언트로 복제된다. 단계별로 공개용과 서버 전용으로 나눌지(안 B의 영역별 자식 모듈 방식이면 쉽다) 계획에서 정해야 한다. `Business`·`Benchmarks`·`Policy`의 법무 항목처럼 클라이언트에 필요 없는 값도 같은 문제다.
+5. **D1**(CEO, 이전 질문 1과 같음): 곡괭이 상자 3단계 확정 칸 전설을 24.5%로 두었다. 기획안 v0.3도 24.4%(합 99.9%)로 그대로다.
+6. **구매 거부 구현**: `Policy.serverRejectsRestrictedPaidRandom`은 선언이다. 실제 거부는 서버의 구매 처리에서 구현하고 테스트해야 한다. 레드팀에 '제한 유저가 랜덤 상자 상품을 직접 호출' 사례가 필요하다.
+7. **광고를 출시 후에 켜는 방법**: 값과 `validate()` 검사를 함께 바꾸는 방식으로 했다. 별도 스위치(`enabled`)를 따로 두길 원하면 알려 달라.
+8. **보안 검색의 대소문자**: §14.2·RT-43 검색을 대소문자 구분 없이 하면 Config에 이미 있는 `Secret`(펫·곡괭이 등급 id)과 `petTradingAllowed`가 걸린다. 대소문자를 구분하거나 허용 목록에 넣어야 한다.
+9. **8.4절의 문서 정리**: 맡은 팀이 고친다. 코드 이름이 되는 것(`GachaBuy`, `kind = "gacha"`, `Config.Gacha`)을 먼저 정리하길 권한다.
