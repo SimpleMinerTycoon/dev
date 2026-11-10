@@ -24,6 +24,21 @@ local HttpService = game:GetService("HttpService")
 local Owners = require(script.Parent.QAOwners) -- UserId 목록(서버 전용). 값을 문서·로그에 적지 않는다
 local ServerNames = require(script.Parent.Parent.Server.Core.ServerNames)
 
+-- 바이트 수로 자르되 한글(UTF-8 여러 바이트)이 반으로 잘리지 않게 한다. 결과 문자열은 MCP로 돌아가므로 깨지면 안 된다(규칙 (9)(e)).
+local function safeCut(text, maxBytes)
+	if #text <= maxBytes then
+		return text
+	end
+	local cut = maxBytes
+	for _ = 1, 3 do
+		local byte = string.byte(text, cut + 1)
+		if byte ~= nil and byte >= 0x80 and byte < 0xC0 then
+			cut -= 1
+		end
+	end
+	return string.sub(text, 1, cut)
+end
+
 -- (2) 명령 모듈 자동 발견: 이름순으로 훑고, state(player)는 따로 모은다
 local commands = {}
 local stateProviders = {}
@@ -123,7 +138,7 @@ local function handle(cmd, args)
 	local ok, result = pcall(fn, target, args)
 	if not ok then
 		warn("[QA] " .. cmd .. " 오류: " .. tostring(result))
-		return { ok = false, code = "Error", message = string.sub(tostring(result), 1, 200) }
+		return { ok = false, code = "Error", message = safeCut(tostring(result), 200) }
 	end
 	if type(result) ~= "table" then
 		return { ok = true, value = result }

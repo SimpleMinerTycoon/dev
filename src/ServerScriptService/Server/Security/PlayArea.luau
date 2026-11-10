@@ -6,20 +6,51 @@
 --   태그 PlayArea  박스 파트, 속성 Zone(number)            -> zoneAt(pos)
 --   태그 BandZone  박스 파트, 속성 Zone, Band(string)       -> bandAt(pos)
 --   태그 PlaceZone 박스 파트, 속성 Zone, Place(string)      -> placeAt(pos)
--- 아래 태그와 속성 이름은 Server.Core.ServerNames(T04)와 같은 글자다. 하나라도 다르면 T10 이월 점검이 잡는다.
+-- 태그와 속성 이름은 상수에서 읽는다: 서버 전용(볼륨 태그, Place 속성)은 Server.Core.ServerNames, 공용(ZoneArrival 태그, Zone·Band 속성)은
+-- Shared.Names. 두 모듈을 읽지 못할 때(Edit 점검용 복제본)만 같은 글자의 폴백을 쓴다.
 -- 존 번호 0은 2주 차 중앙 광장(집 부지 포함) 예약이다. 1주 차에는 존 0 볼륨이 없고 isUnlocked(player, 0)은 늘 참이다.
 -- 볼륨이 하나도 없으면 hasVolumes(nil)이 거짓이고, MovementGuard 는 구역 검사를 끈다(오탐 방지).
 -- 해금 판정은 ZoneService(T12)가 setUnlockResolver 로 넣는다. 넣기 전에는 존 1만 열려 있다.
 
 local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-local TAG_AREA = "PlayArea"
-local TAG_BAND = "BandZone"
-local TAG_PLACE = "PlaceZone"
-local TAG_SPAWN = "ZoneArrival"
-local ATTR_ZONE = "Zone"
-local ATTR_BAND = "Band"
-local ATTR_PLACE = "Place"
+-- 이름 상수를 읽는다. 읽지 못하면(모듈이 없을 때만) 오른쪽 폴백 글자를 쓴다. 값은 같아서 동작이 같다.
+local function nameOf(read: () -> any, fallback: string): string
+	local ok, v = pcall(read)
+	if ok and type(v) == "string" and #v > 0 then
+		return v
+	end
+	return fallback
+end
+local function serverNames(): any
+	return require(script.Parent.Parent.Core.ServerNames)
+end
+local function sharedNames(): any
+	return require(ReplicatedStorage.Shared.Names)
+end
+
+local TAG_AREA = nameOf(function()
+	return serverNames().Tag.PlayArea
+end, "PlayArea")
+local TAG_BAND = nameOf(function()
+	return serverNames().Tag.BandZone
+end, "BandZone")
+local TAG_PLACE = nameOf(function()
+	return serverNames().Tag.PlaceZone
+end, "PlaceZone")
+local TAG_SPAWN = nameOf(function()
+	return sharedNames().Tag.ZoneArrival
+end, "ZoneArrival")
+local ATTR_ZONE = nameOf(function()
+	return sharedNames().Attr.Zone
+end, "Zone")
+local ATTR_BAND = nameOf(function()
+	return sharedNames().Attr.Band
+end, "Band")
+local ATTR_PLACE = nameOf(function()
+	return serverNames().Attr.Place
+end, "Place")
 
 local SPAWN_LIFT = 3 -- 스폰 파트 윗면에서 이만큼 위가 서 있는 위치
 

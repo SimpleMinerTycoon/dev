@@ -30,7 +30,7 @@
 | D6 | Studio에서는 기본으로 `ProfileStore.Mock`을 쓴다. 진짜 DataStore는 명시적으로 켠 경우에만, 그것도 `_Dev` 스토어 이름으로 | Studio가 실서비스 프로필을 건드리지 않는다. ProfileStore 내장 감지는 '403/must publish/ConnectFail' 문자열만 보므로 이번 Studio에서 관측한 `502 ... Access forbidden` 같은 오류는 놓칠 수 있다(3.5절) | 내장 감지에 의존 → 오탐으로 로딩 120초 대기 후 킥 |
 | D7 | 노드 HP는 노드 `Model` 속성(`Hp`,`MaxHp`)으로 복제해 클라이언트 HP 바를 그린다. 타격 숫자·불꽃은 Unreliable `NodeHit`로 보낸다 | 별도 동기화 코드가 없다. 속성은 늦게 들어온 클라이언트도 현재값을 읽는다. 속성 변경은 한 프레임에 합쳐질 수 있어 숫자는 이벤트로 | 모든 걸 RemoteEvent → 늦은 접속·스트리밍에서 유실 |
 | D8 | WalkSpeed는 서버만 정한다. 1초 속도 검사는 기획안의 '1초·120%'를 기본으로 하되 3초 누적 창을 AND 조건으로 더해 지연 오탐을 줄이고, 순간이동 급 점프는 즉시 되돌린다. 서버의 모든 텔레포트는 `MovementService.teleport` 한 곳을 지난다 | 낙하·리스폰·서버 텔레포트가 오탐을 내지 않는다 | 순수 1초 창 → 렉 스파이크마다 되돌림 |
-| D9 | 게임플레이 숫자는 `ReplicatedStorage.Shared.Config`(공개), 서버 전용 제재 정책(감점 가중치, 킥 임계·스위치, 전역 레이트 상한)은 `ServerScriptService.Server.Core.SecurityConfig`(비공개). 리모트별 레이트는 정의 모듈에 두며 공개돼도 무해하다 | 익스플로이터가 제재 기준(몇 점에 킥인지, 무엇이 감점인지)을 읽지 못한다 | 전부 Config → 제재 기준이 노출된다 |
+| D9 | 게임플레이 숫자는 `ReplicatedStorage.Shared.Config`(공개), 서버 전용 제재 정책(감점 가중치, 킥 임계·스위치, 전역 레이트 상한)은 `ServerScriptService.Server.Security.SecurityConfig`(비공개). 리모트별 레이트는 정의 모듈에 두며 공개돼도 무해하다 | 익스플로이터가 제재 기준(몇 점에 킥인지, 무엇이 감점인지)을 읽지 못한다 | 전부 Config → 제재 기준이 노출된다 |
 | D10 | 서버·클라이언트 모두 '자동 발견' 부트: 폴더 안 모듈을 읽어 `Order` 순서로 `Init`/`Start`. 플레이어 수명주기는 훅(`OnPlayerReady` 등)으로 PlayerService가 호출한다 | 병렬 구현 시 공유 목록 파일이 없다 → 편집 충돌이 없다. 호출 순서가 결정적이다 | 중앙 목록 파일 → 모두가 같은 파일을 고친다 |
 | D11 | 후속 단계가 끼우는 자리는 '등록 API'로 지금 만든다: `SellService.registerMultiplier`, `BagService.registerCapacityBonus`, `MiningService.registerDamageModifier/registerDropModifier`, `PurchaseService`(2단계) | 펫·집·패스·환생이 기존 파일을 고치지 않고 붙는다 | 나중에 서비스 본문을 수정 → 회귀 위험 |
 | D12 | 프로필 템플릿에 기획안 '기술 구조 > 저장' 항목을 전부(그리고 리텐션·도감 칸까지) 미리 넣는다. 구조 변경은 `SchemaVersion` + 마이그레이션 함수로만 | 후속 단계에 데이터 이전이 없다 | 필요할 때 필드 추가 → `Reconcile`로 대부분 되지만 이름 변경·재구성은 이전 필요 |
@@ -336,7 +336,7 @@ game
 | `Core.Net` | ModuleScript | 서버 리모트 파이프라인(4.3절): `init`, `onEvent`, `onInvoke`, `fire`, `fireNear`, `fireAll`, `simulate` | A1 | P0 |
 | `Core.RateLimiter` | ModuleScript | 플레이어·키별 토큰 버킷 | A1 | P0 |
 | `Core.Security` | ModuleScript | 감점(`strike`), 감쇠, 킥 정책, 보안 로그 | A1 | P0 |
-| `Core.SecurityConfig` | ModuleScript | 서버 전용 제재 정책(전역 레이트 상한, 감점 가중치, 킥 임계·스위치) | A1 | P0 |
+| `Security.SecurityConfig` | ModuleScript | 서버 전용 제재 정책(전역 레이트 상한, 감점 가중치, 킥 임계·스위치) | A1 | P0 |
 | `Core.TxGuard` | ModuleScript | 플레이어·키 단위 재진입 방지(`run`) | A1 | P0 |
 | `Core.Analytics` | ModuleScript | AnalyticsService 이벤트 이름의 no-op 스텁(10.1절) | A1 | P1 |
 | `Core.BootCheck` | ModuleScript | 맵 태그·템플릿·Config 정합성 점검과 표 출력 | A1 | P0 |
@@ -646,7 +646,7 @@ return {
 | 게시본, `ENV="Test"` | `SMT_Profiles_Test` | 15분 테스트 데이터. 끝나면 버리고 `Prod`로 시작한다 |
 | 게시본, `ENV="Prod"` | `SMT_Profiles_Prod` | 출시 후 **절대 바꾸지 않는다** |
 
-- 키: `Player_<UserId>`(예: `Player_11623919578`). 플레이어당 프로필 1개(기획안).
+- 키: `Player_<UserId>`(예: `Player_<uid>`). 플레이어당 프로필 1개(기획안).
 - **파괴적 변경 금지 목록**: 스토어 이름의 `STORE_BASE`, `KEY_PREFIX`, 프로필 최상위 필드 이름. 바꾸려면 마이그레이션과 PM 승인.
 - GDPR 삭제 요청 대비로 `profile:AddUserId(player.UserId)`를 항상 부른다.
 
@@ -1130,7 +1130,7 @@ Net.simulate(player: Player, name: string, ...: any): any           -- Studio �
 
 ```lua
 --!strict
--- SSS.Server.Core.SecurityConfig [A1]  (서버 전용 제재 정책. 클라이언트에 복제되지 않는다)
+-- SSS.Server.Security.SecurityConfig [A1]  (서버 전용 제재 정책. 클라이언트에 복제되지 않는다)
 return {
 	KICK_ENABLED = false,       -- 15분 테스트 빌드는 false(로그 전용 + 되돌리기). 출시 빌드 전에 true
 	WARN_AT = 10,
@@ -2265,9 +2265,9 @@ return Analytics
 
 - **`print`/`warn`/`error`를 직접 쓰지 않는다.** `Log.get("범주")`로 로거를 얻는다. 범주는 `Net`, `Data`, `Mining`, `Node`, `Bag`, `Move`, `Sell`, `Shop`, `Tool`, `Tutorial`, `Sec`, `Eco`, `Analytics`, `Boot`, `Client`.
 - **형식**(한 줄, 키=값, 키는 알파벳순): `[SMT][범주][수준] 메시지 key=value key=value`. 수준 `D`/`I`/`W`/`E`. 예:
-  - `[SMT][Mining][I] node broken node=412 ore=Stone oneHit=true user=11623919578`
-  - `[SMT][Sec][W] strike reason=MineFar total=4.2 user=11623919578 weight=2`
-  - `[SMT][Eco][I] add amount=10 balance=25 source=Sell user=11623919578`
+  - `[SMT][Mining][I] node broken node=412 ore=Stone oneHit=true user=<uid>`
+  - `[SMT][Sec][W] strike reason=MineFar total=4.2 user=<uid> weight=2`
+  - `[SMT][Eco][I] add amount=10 balance=25 source=Sell user=<uid>`
   - `[SMT][Data][W] MOCK 모드 — 데이터가 저장되지 않습니다 reason=Studio 기본값`
 - **수준**: Studio는 `D`부터, 라이브는 `I`부터(`Config.Game.LOG_LEVEL`). `W`/`E`는 항상 출력.
 - **보안·경제 로그**: 전용 헬퍼 `Log.sec(player, reason, fields)`, `Log.eco(player, fields)`. 사용자는 `UserId`만 남긴다(이름·표시 이름 금지).

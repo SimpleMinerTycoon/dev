@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 대상 파일 | `src/ReplicatedStorage/Shared/Config.luau` (Studio에서는 ReplicatedStorage > Shared > Config, ModuleScript). 서버 전용 짝: `src/ServerScriptService/Server/Core/SecurityConfig.luau`(8절). **2026-11-10부터 이 한 파일은 `Config/init.luau`(집계) + 자식 모듈로 나뉘었고 검사 함수는 `Server/Core/ConfigCheck.luau`로 옮겼다. `SecurityConfig`의 경로도 `Server/Security/`로 정해졌다(9절).** 아래 1~8절은 나누기 전의 기록이다 |
+| 대상 파일 | `src/ReplicatedStorage/Shared/Config.luau` (Studio에서는 ReplicatedStorage > Shared > Config, ModuleScript). 서버 전용 짝: `src/ServerScriptService/Server/Security/SecurityConfig.luau`(8절). **2026-11-10부터 이 한 파일은 `Config/init.luau`(집계) + 자식 모듈로 나뉘었고 검사 함수는 `Server/Core/ConfigCheck.luau`로 옮겼다. `SecurityConfig`의 경로도 `Server/Security/`로 정해졌다(9절).** 아래 1~8절은 나누기 전의 기록이다 |
 | 숫자의 원본 | `docs/SimpleMinerTycoon_기획안.md` **v0.3** (2026-11-09, @정민). 1~7절은 v0.1 기준으로 쓴 기록이고, v0.3에서 바뀐 것은 8절에 있다 |
 | 교차 검증 대상 | `sim/balance.py`, `sim/rebirth.py`, `sim/stepup.py` |
 | 작성 | 2026-11-09, 설계 단계. 같은 날 v0.3 동기화(8절). Studio는 건드리지 않았고 커밋도 하지 않았다 |
@@ -198,7 +198,7 @@ if Config.isFeatureEnabled("Pets") then ... end       -- 지금 단계(Config.Ro
 | 항목 | 내용 |
 |---|---|
 | 기준 | 기획안 v0.3의 변경 기록: v0.2(법무 문구·'랜덤 상자' 용어, 좋아요 보상 제외, 보상형 광고 출시 제외, 제한 유저 서버 거부, 개인정보 원칙), v0.3(서버당 5명, 집 부지 수 미정, 포탈 8개 그대로). 숫자와 게임 규칙은 v0.2에서 바뀌지 않았다 |
-| 건드린 파일 | `Config.luau`, 이 노트, 새 파일 `src/ServerScriptService/Server/Core/SecurityConfig.luau`(서버 전용) |
+| 건드린 파일 | `Config.luau`, 이 노트, 새 파일 `src/ServerScriptService/Server/Security/SecurityConfig.luau`(서버 전용) |
 | 하지 않은 것 | Studio는 건드리지 않았고 커밋도 하지 않았다. 다른 부서·다른 팀 문서는 고치지 않았다(8.4절에 목록) |
 | `Meta` | `docVersion` "0.1" → "0.3", `docDate` "2026-11-08" → "2026-11-09", `configVersion` 1 → 2 |
 | 크기 | 2,411줄 → 2,523줄. 내보낸 타입 34개 그대로, 최상위 표 43개 → 44개(`Privacy` 추가) |
@@ -241,8 +241,8 @@ if Config.isFeatureEnabled("Pets") then ... end       -- 지금 단계(Config.Ro
 
 | 항목 | 내용 |
 |---|---|
-| 레포 경로 | `departments/dev/src/ServerScriptService/Server/Core/SecurityConfig.luau` |
-| Studio 경로 | `ServerScriptService.Server.Core.SecurityConfig`(아키텍처 안 A 결정 D9). 보안 기준서 §1과 보안 검토는 `ServerStorage/Security/SecurityConfig`를 적었다. 둘 다 서버 전용이라 보안 요건은 같다. **최종 경로는 PM이 정한다.** 옮길 때는 파일 위치만 바꾸고 내용과 모듈 이름은 그대로 둔다 |
+| 레포 경로 | `departments/dev/src/ServerScriptService/Server/Security/SecurityConfig.luau` |
+| Studio 경로 | `ServerScriptService.Server.Security.SecurityConfig`(계획 2장에서 결정, 9절). 아키텍처 안 A(결정 D9)는 `Core` 폴더 아래를, 보안 기준서 §1과 보안 검토는 `ServerStorage/Security/SecurityConfig`를 적었던 옛 안이다. 모두 서버 전용이라 보안 요건은 같다. 옮길 때는 파일 위치만 바꾸고 내용과 모듈 이름은 그대로 둔다 |
 | 내용 | `Move.SPEED_MULT = 1.2`(허용 속도 배율, 기획안 '허용 속도의 120%'), `Move.WINDOW = 1`(속도 검사 창이자 주기, 초, 기획안 '1초마다'), `validate()`, `assertValid()`. 불러오면 동결 |
 | 옛 이름 → 새 이름 | `Config.Security.speedToleranceRatio` → `SecurityConfig.Move.SPEED_MULT`, `Config.Security.speedCheckIntervalSeconds` → `SecurityConfig.Move.WINDOW` |
 | 이름 방식 | 보안 기준서 §4.3의 `Move` 묶음 이름(`SPEED_MULT`, `WINDOW`)을 썼다. 안 A는 평평한 대문자 이름(`KICK_ENABLED`, `GLOBAL_RATE`)이고 기준서는 묶음(`Move`·`Enforce`)이다. 하나로 정하는 것은 PM 계획의 일이다 |
@@ -286,7 +286,7 @@ Luau 실행기와 분석기가 이 PC에 없어 `validate()`·`audit()` 코드�
 ### 8.6 열린 질문 (PM·CEO)
 
 1. **집 부지 수**(CEO, 2주 차 집 작업 전): 정해지면 `Server.homePlots`와 `homePlotsDecided = true`를 고친다. 지금 8은 임시 값이다.
-2. **`SecurityConfig` 최종 경로와 이름 방식**(PM): `ServerScriptService.Server.Core.SecurityConfig`(안 A)와 `ServerStorage/Security/SecurityConfig`(보안 기준서) 중 하나, 그리고 `Move.SPEED_MULT` 묶음 방식과 안 A의 평평한 대문자 방식 중 하나.
+2. **`SecurityConfig` 최종 경로와 이름 방식**(PM) → **결정됨**(계획 2장, 9절): `ServerScriptService.Server.Security.SecurityConfig`, 묶음 방식(`Move`·`Mining`·`Sell`·`Prompt`·`Rate`·`Enforce`). 옛 질문은 안 A의 `Core` 폴더와 `ServerStorage/Security/SecurityConfig`(보안 기준서) 중 하나, 묶음 방식과 안 A의 평평한 대문자 방식 중 하나였다.
 3. **안 A·B가 공개 Config에 적은 보안 상수**(PM): 안 A의 `Config.Movement`(속도 검사 상수 `CHECK_INTERVAL`·`TOLERANCE_RATIO`·`WINDOW_SAMPLES`·`SLACK_STUDS` 등, A 7.2절)와 `Config.Mining.REACH_SLACK_STUDS`, 안 B의 `Player.AntiSpeed`(`Tolerance`·`SlackStuds`·`GraceSeconds` 등)와 `RangeSlack`은 보안 검토 발견 1과 같은 패턴이다. 계획이 이 값들을 서버 전용 모듈(`Move`·`Mining` 묶음)로 옮겨 적어야 한다. 이 동기화로 공개 `Config.luau`에는 이런 값이 없고, `validate()`가 `Config.Security`에 다시 생기는 것을 막는다.
 4. **출시 전 내용의 클라이언트 노출**(PM과 정보보안팀): 보안 기준 SB-SV-05는 출시 전 콘텐츠(존 6~8 광석 값, 미공개 이벤트 등)를 클라이언트로 내려보내지 말라고 한다. 지금 공개 Config는 존 1~8, 심연, 시즌, ★1~10의 값을 모두 담고 있고 모든 클라이언트로 복제된다. 단계별로 공개용과 서버 전용으로 나눌지(안 B의 영역별 자식 모듈 방식이면 쉽다) 계획에서 정해야 한다. `Business`·`Benchmarks`·`Policy`의 법무 항목처럼 클라이언트에 필요 없는 값도 같은 문제다.
 5. **D1**(CEO, 이전 질문 1과 같음): 곡괭이 상자 3단계 확정 칸 전설을 24.5%로 두었다. 기획안 v0.3도 24.4%(합 99.9%)로 그대로다.
@@ -297,7 +297,7 @@ Luau 실행기와 분석기가 이 PC에 없어 `validate()`·`audit()` 코드�
 
 ## 9. 분할 (2026-11-10, 계획 `docs/plans/phase1-plan.md` 4.6 · A-T01)
 
-1주 차 구현 계획에 따라 `Config.luau` 한 파일을 영역별 자식 모듈로 나눴다. **숫자·확률·가격은 한 칸도 바뀌지 않았다**(9.3절의 줄 단위 증명). 8.3절과 8.6절 2번에서 'PM이 정한다'고 했던 `SecurityConfig`의 경로와 묶음 이름은 계획 2장으로 결정됐다: `ServerScriptService.Server.Security.SecurityConfig`, 묶음 `Move`·`Mining`·`Sell`·`Prompt`·`Rate`·`Enforce`. 8.3절의 옛 경로(`Server/Core`)는 낡았다. 이 절 말고는 위 1~8절을 고치지 않았다(그때의 기록이다).
+1주 차 구현 계획에 따라 `Config.luau` 한 파일을 영역별 자식 모듈로 나눴다. **숫자·확률·가격은 한 칸도 바뀌지 않았다**(9.3절의 줄 단위 증명). 8.3절과 8.6절 2번에서 'PM이 정한다'고 했던 `SecurityConfig`의 경로와 묶음 이름은 계획 2장으로 결정됐다: `ServerScriptService.Server.Security.SecurityConfig`, 묶음 `Move`·`Mining`·`Sell`·`Prompt`·`Rate`·`Enforce`. 1~8절에 남아 있던 옛 경로(`Server/Core` 아래 `SecurityConfig`)는 2026-11-10 웨이브 1 마무리 때 이 경로로 고쳤다(9.7절). 그 밖의 1~8절은 고치지 않았다(그때의 기록이다).
 
 ### 9.1 새 위치
 
@@ -353,11 +353,20 @@ Studio 쪽: 집계를 `require`해 `#Zones` 8, `#Ores` 24, `#Pickaxes` 16, `#Bag
 
 - `Names`: 계획 4.4의 표 10개(Remote 11, Tag 12, Attr 43, Reason 10, Code 13, Notify 12, GuideKind 6, ActionMode 5, Setting 7, Package 9). QA·보안 신호·서버 볼륨 이름은 없다.
 - `Strings` 엔진: `get(key, args?, lang?)`(자리표시 `{name}`을 args로 바꿈. 없는 키는 `⟨key⟩`. 한쪽 언어에만 있는 키는 다른 언어 문구로 보인다), `resolveLang(localeId?, override?)`, `has(key)`(ko와 en 모두에 있을 때만 true), `duplicates()`. `lang`을 빼면 이 기기 플레이어의 속성 `Setting_Language`(0 자동/1 한국어/2 English)와 로블록스 로케일로 정한다. 자식 문구 모듈은 `{ ko = {…}, en = {…} }`를 돌려주고, 엔진이 처음 쓰일 때 이름 순으로 합친다. 같은 키가 두 모듈에 있으면 Studio 경고를 내고 `duplicates()`에 올라온다.
-- `Strings.Core`는 정확히 8개 키: `kick.generic`, `loading.title`, `loading.slow`, `loading.tip.1`~`4`, `goal.skip`. `Strings.Items`는 69개 키(`zone.1`~`8`, `ore.<OreId>` 24, `pickaxe.1`~`16`, `bag.1`~`14`, `grade.<id>` 7). 한국어는 Config의 name에서 만들고 영어는 UI 스펙 §8.8이며 존 1만 `Meadow Quarry`다.
+- `Strings.Core`는 정확히 20개 키(처음 8개에 웨이브 1 마무리 W1-09로 12개를 더했다): `kick.generic`, `loading.title`·`loading.brand`·`loading.slow`, `loading.tip.1`~`4`, `goal.skip`, 월드 간판 11개 `world.zone1.title`·`world.zone1.sub`·`world.depth.title`·`world.depth.entrance`·`world.depth.mid`·`world.depth.deep`·`world.depth.tip`·`world.portal2.title`·`world.portal2.progress`·`world.camp.sign`·`world.return.sign`. 간판 문구는 디자인팀 `build/README.md` '간판 문구와 StringKey'의 한국어와 영어 제안 그대로다. `world.portal2.progress`만 두 줄(`\n` 하나)이고 숫자는 자리표시 `{coins}`·`{level}`이다. `Config.Zones[2]`의 `portalCostCoins`(400)·`requiredTotalLevel`(10)이 Config에 있어서 숫자를 문구에 두지 않았고, 간판을 채우는 쪽(T16)이 `Strings.get("world.portal2.progress", { coins = …, level = … })`로 넣는다. `Strings.Items`는 69개 키(`zone.1`~`8`, `ore.<OreId>` 24, `pickaxe.1`~`16`, `bag.1`~`14`, `grade.<id>` 7). 한국어는 Config의 name에서 만들고 영어는 UI 스펙 §8.8이며 존 1만 `Meadow Quarry`다.
 
 ### 9.6 선행 조건과 남은 일
 
-- **상품 ID(`assetId`)를 넣기 전에 서버 전용 표로 옮긴다**(PR-07, 보안 기준 SB-P2-05). 지금 `ShopData`의 `assetId`는 전부 0이라 노출되는 값이 없다. 실제 개발자 상품·게임 패스 ID를 채우기 전에 ID 표를 서버 전용 모듈(`Server.Tables` 쪽)로 옮기고, 공개 `Config.StepUp`·`GamePasses`·`DevProducts`에는 이름·가격·확률만 남긴다. `ConfigCheck`의 상품 검사(`requireProductIds`)도 그때 서버 쪽 표를 읽게 바꾼다.
+- **상품 ID(`assetId`)를 넣기 전에 서버 전용 표로 옮긴다**(보안 기준 SB-P2-05). 지금 `ShopData`의 `assetId`는 전부 0이라 노출되는 값이 없다. 실제 개발자 상품·게임 패스 ID를 채우기 전에 ID 표를 서버 전용 모듈(`Server.Tables` 쪽)로 옮기고, 공개 `Config.StepUp`·`GamePasses`·`DevProducts`에는 이름·가격·확률만 남긴다. `ConfigCheck`의 상품 검사(`requireProductIds`)도 그때 서버 쪽 표를 읽게 바꾼다.
 - 미출시 콘텐츠(`WorldLateData`·`GearLateData`·`LongTermData`, `EngagementData`의 `Benchmarks`)를 서버 전용으로 옮기는 일은 2주 차 출시 빌드 게이트다(SB-SV-10). 이번 분할은 그 조각이 따로 떨어져 있게만 만들었다.
 - 집 부지 수는 여전히 미정이다. 읽는 입구는 `Config.getHomePlots()` 하나다(`homePlotsDecided = false`이면 오류).
 - 자식 모듈은 `--!nocheck`다(원본 줄이 집계의 타입 이름을 쓰기 때문). 집계는 `--!strict`를 유지하므로 Script Analysis 타입 경고가 남을 수 있다. 경고가 보이면 PM에게 알린다.
+
+### 9.7 웨이브 1 마무리 반영 (2026-11-10)
+
+PM 검수(통과)의 minor와 PM 결정(`docs/plans/reviews/2026-11-10-wave1-closeout-decisions.md` 3장 T01 표) 가운데 고친 것만 적는다.
+
+- W1-07: 9.6의 선행 조건 번호를 보안 기준 **SB-P2-05** 하나로 줄였다. PR-07은 SpawnKey 항목 번호라 지웠다.
+- W1-09: `Strings.Core`에 키 12개(`loading.brand`와 월드 간판 11개)를 ko·en으로 더해 20개가 됐다(9.5절). `world.portal2.progress`의 숫자는 `{coins}`·`{level}` 자리표시로 두고, 채우는 쪽이 `Config.Zones[2]`에서 넣는다.
+- W1-10: 낡은 `SecurityConfig` 경로를 `ServerScriptService.Server.Security.SecurityConfig`(레포 `Server/Security/SecurityConfig.luau`)로 고쳤다. 고친 곳은 이 노트의 머리 표, 8절 '건드린 파일' 표, 8.3절 표(레포 경로·Studio 경로 두 행), 8.6절 2번과 `architecture-A.md`의 D9 행·서버 모듈 표의 `SecurityConfig` 행·`SecurityConfig` 코드 블록 머리 주석이다. 또 `architecture-A.md`에 실제 계정 번호와 같은 숫자가 4곳(저장 키 예시 1곳, 로그 예시 3곳) 있어 모두 자리표시 `<uid>`로 바꿨다. 비공개 레포라 git 이력은 그대로 둔다.
+- 그대로 둔 것(PM 결정): 기본 9단계 `save_portal`의 `after`(W1-01), `README.md`의 tools 행(W1-02), 집계의 `--!strict`(W1-08).

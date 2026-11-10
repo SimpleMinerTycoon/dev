@@ -19,6 +19,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Security = script.Parent
@@ -40,9 +41,26 @@ local SPEED_KEEP = 16 -- 속도 이력 보관 수
 local MOVE_EPS = 0.5 -- 정체 추정: 한 표본에 이만큼 움직였으면 '움직였다'
 local DT_RING = 300 -- dtp95 계산용 Heartbeat 간격 보관 수(약 5초)
 
-local TAG_GROUND = "Ground"
-local TAG_CLIFF = "Cliff"
-local TAG_STRUCTURE = "Structure"
+-- 태그 이름은 Shared.Names 상수에서 읽는다. 모듈을 읽지 못할 때(Edit 점검용 복제본)만 같은 글자의 폴백을 쓴다.
+local function tagName(read: () -> any, fallback: string): string
+	local ok, v = pcall(read)
+	if ok and type(v) == "string" and #v > 0 then
+		return v
+	end
+	return fallback
+end
+local function sharedNames(): any
+	return require(ReplicatedStorage.Shared.Names)
+end
+local TAG_GROUND = tagName(function()
+	return sharedNames().Tag.Ground
+end, "Ground")
+local TAG_CLIFF = tagName(function()
+	return sharedNames().Tag.Cliff
+end, "Cliff")
+local TAG_STRUCTURE = tagName(function()
+	return sharedNames().Tag.Structure
+end, "Structure")
 
 -- 지면 광선: 가운데 하나와 사방 1스터드. 가장 가까운 지면을 쓴다(턱 가장자리에 서 있어도 '공중'으로 읽지 않게)
 local RAY_OFFSETS = {

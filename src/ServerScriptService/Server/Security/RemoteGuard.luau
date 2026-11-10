@@ -6,7 +6,9 @@
 --   실패 코드: RateLimited, BadArgs, NotLoaded, ServerError. RemoteFunction 은 { ok = false, code } 를 돌려준다.
 --   속도 제한에 걸리거나 인자가 틀리면 신호(REMOTE_RATELIMITED, REMOTE_BADARGS)를 보고하고, 프로필이 없으면 조용히 버린다.
 --   버린 호출이 FLOOD_WINDOW 초에 FLOOD_DROPS 건을 넘으면 REMOTE_FLOOD(hard)를 보고한다.
---   핸들러 예외는 HANDLER_ERROR 로 보고한다(총 카운트는 로그 억제와 무관). 원문은 Studio 에서만 warn 으로 낸다.
+--   핸들러 예외는 HANDLER_ERROR 로 매번 보고한다(총 카운트는 로그 억제와 무관). d 에는 '이름 h=<오류 문자열 crc32>'만 싣고 원문은 쓰지 않는다.
+--   [SEC] 줄은 SecLog 가 (sig, d)당 300초에 1줄로 줄이고, 원문은 Studio 에서만 키 '이름|해시'당 300초에 1번 warn 으로 낸다(SB-LG-02·06).
+--   audit 은 감사 1회에 UNREGISTERED_REMOTE 한 줄('found=<수> first=<위치>')을 남긴다. 위치에는 표시 이름 대신 uid 를 쓴다(SB-LG-03).
 -- 의존은 init 으로 받는다: report(player, sig, detail), hasProfile(player).
 -- 클라이언트 문자열은 로그에 쓰지 않는다. 리모트 이름은 서버 정의 표에서 온다.
 
@@ -23,6 +25,10 @@ local FLOOD_DROPS = RATE.FLOOD_DROPS
 local FLOOD_WINDOW = RATE.FLOOD_WINDOW
 
 local ONEOF_MAX_LEN = 32 -- PR-09: oneOf 는 조회 전에 문자열 길이를 먼저 본다
+local HANDLER_WARN_SECONDS = 300 -- 같은 (이름, 오류)의 Studio 원문 warn 간격 (SB-LG-02)
+local HANDLER_WARN_KEYS_MAX = 64 -- 그 키 표의 상한: 넘으면 표를 비운다(그때는 warn 이 한 번씩 더 나올 뿐)
+local ERR_HASH_BYTES = 1024 -- 오류 문자열 지문은 앞쪽 이 바이트로 만든다
+local AUDIT_DEPTH_MAX = 100 -- 감사 위치 설명이 위로 올라가는 최대 깊이
 
 -- 게임이 소유한 컨테이너 (계획 4.1). 엔진 소유 컨테이너(RobloxReplicatedStorage 등)는 보지도 지우지도 않는다.
 local OWNED_CONTAINERS = {
@@ -48,6 +54,8 @@ end
 RemoteGuard._warn = warn
 RemoteGuard._bound = {} -- 이름 -> 연결된 처리 함수. OnServerEvent 는 서버에서 부를 수 없어 이 함수를 직접 부른다
 RemoteGuard._containers = nil -- audit 이 훑을 컨테이너 목록(시험에서 자기 임시 폴더만 훑게). nil 이면 게임 소유 컨테이너 전부
+RemoteGuard._playersRoot = nil -- audit 위치 설명이 '플레이어 아래'로 보는 뿌리(시험용). nil 이면 Players 서비스
+RemoteGuard._userIdOf = nil -- function(child): number? 뿌리 바로 아래 항목의 UserId(시험용). nil 이면 Player.UserId
 
 -- ── 1) 검증기: 통과하면 (true, 정규화된 값) ──────────────────
 local V = {}
@@ -222,7 +230,57 @@ end
 
 local function cleanErr(s: string): string
 	local str = string.gsub(s, '[%c"]', " ")
-	return string.sub(str, 1, 160)
+	if #str > 160 then
+		str = string.sub(str, 1, 160)
+		local cut = 0
+		while cut < 3 and #str > 0 and utf8.len(str) == nil do
+			str = string.sub(str, 1, #str - 1) -- UTF-8 한가운데서 잘렸으면 깨진 끝 바이트를 뗀다
+			cut += 1
+		end
+	end
+	return str
+end
+
+-- 오류 문자열의 지문: crc32(앞쪽 ERR_HASH_BYTES 바이트)를 16진 8자리로. 서버가 계산한 숫자라 로그에 써도 된다(SB-LG-06).
+local crcTable: { number }? = nil
+local function crc32hex(s: string): string
+	local t = crcTable
+	if t == nil then
+		t = table.create(256, 0)
+		for i = 0, 255 do
+			local c = i
+			for _ = 1, 8 do
+				c = bit32.bxor(bit32.rshift(c, 1), if bit32.band(c, 1) == 1 then 0xEDB88320 else 0)
+			end
+			t[i + 1] = c
+		end
+		crcTable = t
+	end
+	local r = 0xFFFFFFFF
+	for i = 1, math.min(#s, ERR_HASH_BYTES) do
+		r = bit32.bxor(t[bit32.bxor(bit32.band(r, 0xFF), string.byte(s, i)) + 1], bit32.rshift(r, 8))
+	end
+	return string.format("%08x", bit32.bxor(r, 0xFFFFFFFF))
+end
+
+-- Studio 원문 warn 한도: 키 '이름|해시'당 HANDLER_WARN_SECONDS 에 1번
+local warnedAt: { [string]: number } = {}
+local warnedKeys = 0
+local function shouldWarn(key: string): boolean
+	local now = RemoteGuard._clock()
+	local last = warnedAt[key]
+	if last ~= nil and now - last < HANDLER_WARN_SECONDS then
+		return false
+	end
+	if last == nil then
+		if warnedKeys >= HANDLER_WARN_KEYS_MAX then
+			table.clear(warnedAt)
+			warnedKeys = 0
+		end
+		warnedKeys += 1
+	end
+	warnedAt[key] = now
+	return true
 end
 
 -- 검증기 실행. 검증기가 오류를 내면 거절로 본다(닫힌 쪽으로 실패).
@@ -268,9 +326,12 @@ local function rejected(player: any, name: string, code: string, now: number)
 end
 
 local function handlerFailed(player: any, name: string, err: any)
-	report(player, "HANDLER_ERROR", name) -- 오류 문구는 클라이언트로 보내지 않는다. 총 카운트는 억제와 무관하다
-	if RemoteGuard._isStudio() then
-		RemoteGuard._warn("[SEC] handler error " .. name .. ": " .. cleanErr(tostring(err))) -- Studio 전용 원문
+	local text = if type(err) == "string" then err else "<" .. typeof(err) .. ">" -- 문자열이 아닌 오류 값은 주소가 아니라 종류로 지문을 만든다
+	local hash = crc32hex(text)
+	-- 카운트는 매번 올린다. d 에는 이름과 해시만 싣는다(원문 금지). 오류 문구는 클라이언트로 보내지 않는다
+	report(player, "HANDLER_ERROR", name .. " h=" .. hash)
+	if RemoteGuard._isStudio() and shouldWarn(name .. "|" .. hash) then
+		RemoteGuard._warn("[SEC] handler error " .. name .. " h=" .. hash .. ": " .. cleanErr(text)) -- Studio 전용 원문, 같은 오류는 300초에 1번
 	end
 end
 
@@ -335,11 +396,68 @@ function RemoteGuard.bindFunction(remote: any, name: string, spec: any)
 	remote.OnServerInvoke = onInvoke
 end
 
+-- 감사 로그용 위치 설명 (SB-LG-03: 표시 이름 금지, uid 만)
+--   Players 아래:  "<ClassName> Players.<uid>.<그 플레이어 아래 경로>"
+--   그 밖:        "<ClassName> <최상위 컨테이너>/<이름>"  (가운데 경로는 싣지 않는다)
+local function userIdOf(child: Instance): number?
+	local fn = RemoteGuard._userIdOf
+	if fn ~= nil then
+		local ok, v = pcall(fn, child)
+		if ok and type(v) == "number" and v == v and v % 1 == 0 then
+			return v
+		end
+		return nil
+	end
+	if child:IsA("Player") then
+		return child.UserId
+	end
+	return nil
+end
+
+local function describe(inst: Instance): string
+	local root: Instance = RemoteGuard._playersRoot or Players
+	local chain = { inst } -- inst 에서 위로 올라간 조상들: DataModel 바로 아래까지, 또는 root(Players) 바로 아래까지
+	local underRoot = false
+	local cur = inst
+	while #chain < AUDIT_DEPTH_MAX do
+		local parent = cur.Parent
+		if parent == nil or parent == game then
+			break
+		end
+		if parent == root then
+			underRoot = true
+			break
+		end
+		table.insert(chain, parent)
+		cur = parent
+	end
+	if underRoot then
+		local uid = userIdOf(chain[#chain])
+		local rest = {}
+		for i = #chain - 1, 1, -1 do
+			table.insert(rest, chain[i].Name)
+		end
+		return string.format(
+			"%s Players.%s%s",
+			inst.ClassName,
+			if uid ~= nil then string.format("%.0f", uid) else "?",
+			if #rest > 0 then "." .. table.concat(rest, ".") else ""
+		)
+	end
+	if #chain == 1 then
+		return inst.ClassName .. " " .. inst.Name
+	end
+	return inst.ClassName .. " " .. chain[#chain].Name .. "/" .. inst.Name
+end
+
 -- 미등록 통신 객체 점검 (SB-RM-01, 계획 4.1). registered = 서버가 만든 리모트 집합.
 -- 게임 소유 컨테이너만 훑고 BaseRemoteEvent(RemoteEvent, UnreliableRemoteEvent)와 RemoteFunction 을 찾는다.
 -- removeUnknown 은 Studio 에서만 따른다(라이브에서는 경보만, 정상 객체를 지울 위험). 찾은 수를 돌려준다.
+-- 찾은 객체에는 핸들러를 연결하지 않는다. 감사 1회가 끝나면 시스템 경보 UNREGISTERED_REMOTE 한 줄로 'found=<수> first=<첫 위치>'를 남긴다
+-- (총 카운트는 찾은 수만큼 올라간다).
 function RemoteGuard.audit(registered: { [any]: boolean }, removeUnknown: boolean): number
 	local found = 0
+	local firstAt: string? = nil -- 첫 미등록 객체의 위치 설명(지우기 전에 만든다)
 	local mayRemove = removeUnknown == true and RemoteGuard._isStudio()
 	local containers = RemoteGuard._containers
 	if containers == nil then
@@ -355,12 +473,20 @@ function RemoteGuard.audit(registered: { [any]: boolean }, removeUnknown: boolea
 		for _, inst in container:GetDescendants() do
 			if (inst:IsA("BaseRemoteEvent") or inst:IsA("RemoteFunction")) and registered[inst] ~= true then
 				found += 1
-				-- 시스템 경보(점수 0). 핸들러는 연결하지 않는다
-				SecLog.event("WARN", 0, "UNREGISTERED_REMOTE", 0, inst.ClassName .. " " .. inst:GetFullName(), "none")
+				if firstAt == nil then
+					firstAt = describe(inst)
+				end
 				if mayRemove then
 					pcall(inst.Destroy, inst)
 				end
 			end
+		end
+	end
+	if found > 0 then
+		-- 시스템 경보(점수 0): 첫 줄에 찾은 수와 첫 위치, 나머지는 (uid 0, sig) 억제로 줄 없이 카운트만 올라간다
+		SecLog.event("WARN", 0, "UNREGISTERED_REMOTE", 0, string.format("found=%d first=%s", found, firstAt or "?"), "none")
+		for _ = 2, found do
+			SecLog.event("WARN", 0, "UNREGISTERED_REMOTE", 0, "", "none")
 		end
 	end
 	return found

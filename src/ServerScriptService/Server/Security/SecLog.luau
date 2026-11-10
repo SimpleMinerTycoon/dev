@@ -4,9 +4,11 @@
 -- 한 줄 key=value 형식, 머리말 [SEC]:
 --   [SEC] t=<Unix 초> lvl=<INFO|WARN|ALERT> uid=<UserId> sig=<신호> sc=<점수> n=<억제된 반복 포함 횟수> act=<조치> d="<상세>"
 -- 규칙
---   1. (uid, sig)당 5초에 1줄이고 사이의 반복은 n 에 합산한다. 전역은 초당 20줄(토큰 버킷)이며 넘으면 버리고
---      10초에 한 줄 sig=LOG_DROP 만 남긴다.
+--   1. (uid, sig)당 5초에 1줄이고 사이의 반복은 n 에 합산한다. 예외: sig=HANDLER_ERROR 는 플레이어와 무관하게 (sig, d)당 300초에
+--      1줄이다(고장 난 핸들러 하나가 플레이어마다 찍지 못하게, SB-LG-02. d 는 호출하는 쪽이 '이름 h=<해시>'만 넣는다).
+--      전역은 초당 20줄(토큰 버킷)이며 넘으면 버리고 10초에 한 줄 sig=LOG_DROP 만 남긴다.
 --   2. 억제는 출력 줄에만 적용한다. 신호별 총 카운트(totals)와 플레이어별 카운트(totalsFor)는 억제와 무관하게 항상 늘어난다.
+--      LOG_DROP 의 총 카운트도 버린 줄마다 올린다(출력은 10초에 1줄이어도 합계는 버린 줄 수와 같다).
 --   3. uid 만 쓴다(표시 이름·채팅 금지). d 는 서버가 계산한 숫자와 서버가 정한 이름으로만 만든다.
 --      클라이언트가 만든 문자열은 넣지 않는다. 제어문자·따옴표를 지우고 120자로 자른다.
 --   4. 요약 줄 [SEC][SUM]은 억제와 별도 한도(키당 분당 2줄)다. 퇴장 때 플레이어 1줄, 60초마다·종료 때 서버 1줄을
@@ -17,6 +19,9 @@ local SecLog = {}
 
 local DETAIL_MAX = 120
 local SUPPRESS_SECONDS = 5 -- (uid, sig)당 이 초에 1줄
+local HANDLER_SIG = "HANDLER_ERROR" -- 이 신호만 (sig, d) 키와 아래 창을 쓴다
+local HANDLER_SUPPRESS_SECONDS = 300 -- HANDLER_ERROR 는 (sig, d)당 이 초에 1줄
+local HANDLER_KEYS_MAX = 64 -- HANDLER_ERROR 억제 표의 키 상한: 넘으면 표를 비운다(그때는 줄이 한 번씩 더 나올 뿐)
 local LINE_BURST = 20 -- 전역 토큰 버킷: 초당 20줄
 local LINE_PER_SEC = 20
 local DROP_REPORT_SECONDS = 10 -- 넘친 줄은 버리고 이 초에 한 줄만 LOG_DROP
@@ -38,6 +43,8 @@ end
 local totalsAll: { [string]: number } = {}
 local totalsBy: { [number]: { [string]: number } } = {}
 local lastBy: { [number]: { [string]: { t: number, n: number } } } = {}
+local lastHandler: { [string]: { t: number, n: number } } = {} -- HANDLER_ERROR 억제 표: 정리한 d -> 마지막 출력
+local handlerKeys = 0
 local revertsBy: { [number]: number } = {}
 local revertsAll = 0
 local bucket = { tokens = LINE_BURST, at = nil }
@@ -69,6 +76,18 @@ local function clean(s: any, maxLen: number): string
 	return str
 end
 
+-- HANDLER_ERROR 억제 표에 키를 기록한다(출력한 줄마다). 키가 상한을 넘게 늘면 표를 비운다.
+local function rememberHandler(key: string, now: number)
+	if lastHandler[key] == nil then
+		if handlerKeys >= HANDLER_KEYS_MAX then
+			table.clear(lastHandler)
+			handlerKeys = 0
+		end
+		handlerKeys += 1
+	end
+	lastHandler[key] = { t = now, n = 0 }
+end
+
 -- 서버가 정한 신호 이름으로만 부른다. detail 은 서버가 계산한 숫자와 서버가 정의한 이름으로 만든다(SB-LG-06).
 function SecLog.event(lvl: string, uid: number, sig: string, score: number, detail: string, act: string)
 	local id = toInt(uid)
@@ -91,15 +110,27 @@ function SecLog.event(lvl: string, uid: number, sig: string, score: number, deta
 		revertsAll += 1
 	end
 
+	-- 억제: 보통은 (uid, sig)당 5초에 1줄. HANDLER_ERROR 는 플레이어와 무관하게 (sig, d)당 300초에 1줄이다(d = 같은 오류의 지문)
 	local now = SecLog._clock()
-	local byUid = lastBy[id]
-	if byUid == nil then
-		byUid = {}
-		lastBy[id] = byUid
+	local isHandler = name == HANDLER_SIG
+	local text = nil -- 정리한 상세. HANDLER_ERROR 에서는 억제 키라서 먼저 만든다
+	local byUid = nil
+	local e = nil
+	local window = SUPPRESS_SECONDS
+	if isHandler then
+		text = clean(detail, DETAIL_MAX)
+		e = lastHandler[text]
+		window = HANDLER_SUPPRESS_SECONDS
+	else
+		byUid = lastBy[id]
+		if byUid == nil then
+			byUid = {}
+			lastBy[id] = byUid
+		end
+		e = byUid[name]
 	end
-	local e = byUid[name]
-	if e ~= nil and now - e.t < SUPPRESS_SECONDS then
-		e.n += 1 -- (uid, sig)당 5초에 1줄
+	if e ~= nil and now - e.t < window then
+		e.n += 1 -- 사이의 반복은 n 에 합산한다
 		return
 	end
 
@@ -111,9 +142,9 @@ function SecLog.event(lvl: string, uid: number, sig: string, score: number, deta
 	bucket.at = now
 	if bucket.tokens < 1 then
 		droppedLines += 1
+		totalsAll["LOG_DROP"] = (totalsAll["LOG_DROP"] or 0) + 1 -- 버린 줄마다 센다: 출력이 10초에 1줄이어도 합계는 버린 줄 수와 같다
 		if lastDropReport == nil or now - lastDropReport >= DROP_REPORT_SECONDS then
 			lastDropReport = now
-			totalsAll["LOG_DROP"] = (totalsAll["LOG_DROP"] or 0) + droppedLines
 			SecLog._sink("WARN", string.format('[SEC] t=%d lvl=WARN uid=0 sig=LOG_DROP sc=0 n=%d act=none d=""', SecLog._unix(), droppedLines))
 			droppedLines = 0
 		end
@@ -122,7 +153,11 @@ function SecLog.event(lvl: string, uid: number, sig: string, score: number, deta
 	bucket.tokens -= 1
 
 	local n = (if e ~= nil then e.n else 0) + 1
-	byUid[name] = { t = now, n = 0 }
+	if isHandler then
+		rememberHandler(text, now)
+	else
+		byUid[name] = { t = now, n = 0 }
+	end
 	SecLog._sink(
 		lvl,
 		string.format(
@@ -134,7 +169,7 @@ function SecLog.event(lvl: string, uid: number, sig: string, score: number, deta
 			toInt(score),
 			n,
 			action,
-			clean(detail, DETAIL_MAX)
+			if text ~= nil then text else clean(detail, DETAIL_MAX)
 		)
 	)
 end

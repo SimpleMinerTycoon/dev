@@ -8,7 +8,7 @@ return table.freeze({
 	ROUND = 0, -- 0 = CEO 실폰 점검용. 15분 테스트는 회차마다 1부터 올린다(같은 테스터도 새 회차에는 빈 프로필로 시작)
 	STORE_BASE = "SMT_Profiles",
 	KEY_PREFIX = "Player_", -- 프로필 키 = Player_<UserId>
-	PROBE_STORE = "SMT_Probe", -- Studio _Dev 접근 확인용 읽기 전용 키 하나(T07 판정). 테스트 기록은 TESTLOG_STORE에 따로 쓴다
+	PROBE_STORE = "SMT_Probe", -- 예약(미사용). Dev 접근은 DataService가 ProfileStore.DataStoreState로 판정(T07 검토 6장 2)
 	TESTLOG_STORE = "SMT_TestLog",
 	TESTLOG_ENABLED = true, -- 출시 전 ENV = "Prod"로 바꿀 때 false (BootCheck가 둘의 일관성을 본다, G-28)
 	AUTO_SAVE_SECONDS = 60, -- ProfileStore AUTO_SAVE_PERIOD (DataService.Init이 SetConstant로 한 번 맞춘다, SB-DT-12)

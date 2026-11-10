@@ -5,6 +5,7 @@
 --   uid만 남긴다. 이름·표시 이름은 쓰지 않는다(SB-LG-03): Player를 넘기면 UserId로 바뀌고, 이름 키는 버린다.
 --   오류 문장 같은 글자 속에 지금 서버 플레이어의 이름·표시 이름이 들어 있으면(예: 'Workspace.<이름>.HumanoidRootPart')
 --   msg와 문자열 값을 내보내기 전에 uid:<UserId>로 바꾼다.
+--   깨진 UTF-8(한글이 바이트 단위로 잘려 들어온 오류 문장 등)은 깨진 바이트를 ?로 바꿔서, 출력 줄은 늘 유효한 UTF-8이다.
 --   (범주, msg)당 5초에 1줄, 다음에 나오는 줄에 suppressed=N. 전역 토큰 버킷은 초당 20줄.
 --   beat·trip(F5)은 (범주, msg) 억제에서 빼고 전역 버킷만 적용한다(PR-01). summary·boot·system 줄은 별도 한도.
 --   호출하는 쪽은 서버가 정한 이름과 숫자만 넘긴다. 클라이언트가 만든 문자열은 원문으로 쓰지 않는다(SB-LG-06).
@@ -76,7 +77,28 @@ local function truncate(s, maxChars)
 	return string.sub(s, 1, utf8.offset(s, maxChars + 1) - 1)
 end
 
+-- 깨진 UTF-8(호출하는 쪽이 한글 오류 문장을 바이트 단위로 잘라 넘긴 경우 등)은 깨진 바이트를 ?로 바꾼다.
+-- 깨진 글자가 출력에 섞이면 Studio 출력을 읽는 도구(MCP)가 응답하지 않을 수 있어서, 줄은 늘 유효한 UTF-8로 내보낸다(규칙 (9)(e)).
+local function repairUtf8(s)
+	if utf8.len(s) ~= nil then
+		return s
+	end
+	local parts, pos = {}, 1
+	for _ = 1, #s do -- 한 번에 1바이트 이상 나아가므로 #s번이면 끝난다
+		local len, bad = utf8.len(s, pos)
+		if len ~= nil then
+			parts[#parts + 1] = string.sub(s, pos)
+			return table.concat(parts)
+		end
+		parts[#parts + 1] = string.sub(s, pos, bad - 1)
+		parts[#parts + 1] = "?"
+		pos = bad + 1
+	end
+	return table.concat(parts)
+end
+
 local function cleanText(s, maxChars)
+	s = repairUtf8(s)
 	s = string.gsub(s, "%c", " ")
 	s = string.gsub(s, '"', "'")
 	return truncate(s, maxChars)

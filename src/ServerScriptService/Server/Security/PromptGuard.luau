@@ -11,6 +11,8 @@
 -- 거절하면 신호를 보고하고 onReject(player, code)로 알린다. code:
 --   "Rate"(속도 제한)  "Range"(거리)  "Reach"(verifyNow)  "Hold"(홀드 부족).  프로필이 없는 호출은 조용히 버린다.
 -- 신호: Rate = REMOTE_RATELIMITED, Range = PROMPT_RANGE, Hold = PROMPT_FAST, Reach = MOVE_REACH(verifyNow 가 올린다).
+-- 핸들러 오류는 RemoteGuard 와 같은 규칙이다: HANDLER_ERROR 를 매번 보고하고 d 에는 '이름 h=<오류 문자열 crc32>'만 싣는다(원문 금지).
+--   [SEC] 줄은 SecLog 가 (sig, d)당 300초에 1줄로 줄이고, Studio 원문 warn 은 키 '이름|해시'당 300초에 1번이다(SB-LG-02·06).
 
 local Players = game:GetService("Players")
 
@@ -27,6 +29,73 @@ PromptGuard._isStudio = function()
 	return game:GetService("RunService"):IsStudio()
 end
 PromptGuard._warn = warn
+
+local HANDLER_WARN_SECONDS = 300 -- 같은 (이름, 오류)의 Studio 원문 warn 간격 (SB-LG-02)
+local HANDLER_WARN_KEYS_MAX = 64 -- 그 키 표의 상한: 넘으면 표를 비운다(그때는 warn 이 한 번씩 더 나올 뿐)
+local ERR_HASH_BYTES = 1024 -- 오류 문자열 지문은 앞쪽 이 바이트로 만든다
+
+-- 핸들러 오류 처리: 지문(crc32), Studio 원문 warn 한도. RemoteGuard 의 handlerFailed 와 같은 규칙이다.
+local function cleanErr(s: string): string
+	local str = string.gsub(s, '[%c"]', " ")
+	if #str > 160 then
+		str = string.sub(str, 1, 160)
+		local cut = 0
+		while cut < 3 and #str > 0 and utf8.len(str) == nil do
+			str = string.sub(str, 1, #str - 1) -- UTF-8 한가운데서 잘렸으면 깨진 끝 바이트를 뗀다
+			cut += 1
+		end
+	end
+	return str
+end
+
+local crcTable: { number }? = nil
+local function crc32hex(s: string): string
+	local t = crcTable
+	if t == nil then
+		t = table.create(256, 0)
+		for i = 0, 255 do
+			local c = i
+			for _ = 1, 8 do
+				c = bit32.bxor(bit32.rshift(c, 1), if bit32.band(c, 1) == 1 then 0xEDB88320 else 0)
+			end
+			t[i + 1] = c
+		end
+		crcTable = t
+	end
+	local r = 0xFFFFFFFF
+	for i = 1, math.min(#s, ERR_HASH_BYTES) do
+		r = bit32.bxor(t[bit32.bxor(bit32.band(r, 0xFF), string.byte(s, i)) + 1], bit32.rshift(r, 8))
+	end
+	return string.format("%08x", bit32.bxor(r, 0xFFFFFFFF))
+end
+
+local warnedAt: { [string]: number } = {}
+local warnedKeys = 0
+local function shouldWarn(key: string): boolean
+	local now = PromptGuard._clock()
+	local last = warnedAt[key]
+	if last ~= nil and now - last < HANDLER_WARN_SECONDS then
+		return false
+	end
+	if last == nil then
+		if warnedKeys >= HANDLER_WARN_KEYS_MAX then
+			table.clear(warnedAt)
+			warnedKeys = 0
+		end
+		warnedKeys += 1
+	end
+	warnedAt[key] = now
+	return true
+end
+
+local function handlerFailed(player: any, name: string, err: any)
+	local text = if type(err) == "string" then err else "<" .. typeof(err) .. ">" -- 문자열이 아닌 오류 값은 주소가 아니라 종류로 지문을 만든다
+	local hash = crc32hex(text)
+	Enforcement.signal(player, "HANDLER_ERROR", name .. " h=" .. hash) -- 카운트는 매번, d 에는 이름과 해시만
+	if PromptGuard._isStudio() and shouldWarn(name .. "|" .. hash) then
+		PromptGuard._warn("[SEC] prompt handler error " .. name .. " h=" .. hash .. ": " .. cleanErr(text)) -- Studio 전용 원문, 같은 오류는 300초에 1번
+	end
+end
 
 local bindings: { [any]: any } = setmetatable({}, { __mode = "k" }) -- prompt -> 연결 상태
 local hooked = false
@@ -115,12 +184,9 @@ local function onTriggered(b: any, player: any)
 	end
 
 	-- 6) 통과
-	local ok = pcall(spec.handler, player)
+	local ok, err = pcall(spec.handler, player)
 	if not ok then
-		Enforcement.signal(player, "HANDLER_ERROR", b.name)
-		if PromptGuard._isStudio() then
-			PromptGuard._warn("[SEC] prompt handler error " .. b.name)
-		end
+		handlerFailed(player, b.name, err)
 	end
 end
 

@@ -836,9 +836,14 @@ function TestLog.pending()
 end
 
 -- 종료 처리용: 진행 중인 쓰기가 끝나거나 시간이 다 될 때까지 기다린다. 끝났으면 true.
+-- 시간 기준(deadline)과 별개로 반복 횟수에도 상한을 둔다(W1-35). 주입한 시계가 안 가거나 pause가 양보하지 않아도 끝나게 하는 안전망이다.
+-- 운영에서는 pause(0.1)마다 시계가 0.1초 이상 가므로 시간 기준으로 먼저 끝나고 횟수 상한은 걸리지 않는다(동작은 그대로).
 function TestLog.waitIdle(timeoutSeconds)
-	local deadline = osClock() + (timeoutSeconds or DEFAULT_SHUTDOWN_WAIT)
-	while pendingCount > 0 and osClock() < deadline do
+	local timeout = timeoutSeconds or DEFAULT_SHUTDOWN_WAIT
+	local deadline = osClock() + timeout
+	local loops, maxLoops = 0, math.ceil(timeout / 0.1) * 2 + 10
+	while pendingCount > 0 and osClock() < deadline and loops < maxLoops do
+		loops += 1
 		pause(0.1)
 	end
 	return pendingCount == 0
