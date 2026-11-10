@@ -19,6 +19,7 @@ Roblox 게임 코드(Luau) 레포. 코드는 Roblox Studio 안에서 작성하�
 | `src/StarterGui/` | StarterGui (UI 스크립트) |
 | `vendor/` | 외부 라이브러리 원본과 라이선스 (예: ProfileStore, Apache-2.0) |
 | `docs/` | 기술 설계, 작업 계획, 테스트 기록 |
+| `tools/` | 개발 도구(파이썬 `-I`). `config_chunk.py`: Config 분할·줄 대조·Studio 조각 출력(`docs/config-notes.md` 9절) |
 
 파일 이름 규칙: `이름.server.luau`(Script), `이름.client.luau`(LocalScript), `이름.luau`(ModuleScript). 폴더 구조는 Studio 계층과 똑같이 맞춘다.
 

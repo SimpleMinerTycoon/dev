@@ -2,7 +2,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 대상 파일 | `src/ReplicatedStorage/Shared/Config.luau` (Studio에서는 ReplicatedStorage > Shared > Config, ModuleScript). 서버 전용 짝: `src/ServerScriptService/Server/Core/SecurityConfig.luau`(8절) |
+| 대상 파일 | `src/ReplicatedStorage/Shared/Config.luau` (Studio에서는 ReplicatedStorage > Shared > Config, ModuleScript). 서버 전용 짝: `src/ServerScriptService/Server/Core/SecurityConfig.luau`(8절). **2026-11-10부터 이 한 파일은 `Config/init.luau`(집계) + 자식 모듈로 나뉘었고 검사 함수는 `Server/Core/ConfigCheck.luau`로 옮겼다. `SecurityConfig`의 경로도 `Server/Security/`로 정해졌다(9절).** 아래 1~8절은 나누기 전의 기록이다 |
 | 숫자의 원본 | `docs/SimpleMinerTycoon_기획안.md` **v0.3** (2026-11-09, @정민). 1~7절은 v0.1 기준으로 쓴 기록이고, v0.3에서 바뀐 것은 8절에 있다 |
 | 교차 검증 대상 | `sim/balance.py`, `sim/rebirth.py`, `sim/stepup.py` |
 | 작성 | 2026-11-09, 설계 단계. 같은 날 v0.3 동기화(8절). Studio는 건드리지 않았고 커밋도 하지 않았다 |
@@ -294,3 +294,70 @@ Luau 실행기와 분석기가 이 PC에 없어 `validate()`·`audit()` 코드�
 7. **광고를 출시 후에 켜는 방법**: 값과 `validate()` 검사를 함께 바꾸는 방식으로 했다. 별도 스위치(`enabled`)를 따로 두길 원하면 알려 달라.
 8. **보안 검색의 대소문자**: §14.2·RT-43 검색을 대소문자 구분 없이 하면 Config에 이미 있는 `Secret`(펫·곡괭이 등급 id)과 `petTradingAllowed`가 걸린다. 대소문자를 구분하거나 허용 목록에 넣어야 한다.
 9. **8.4절의 문서 정리**: 맡은 팀이 고친다. 코드 이름이 되는 것(`GachaBuy`, `kind = "gacha"`, `Config.Gacha`)을 먼저 정리하길 권한다.
+
+## 9. 분할 (2026-11-10, 계획 `docs/plans/phase1-plan.md` 4.6 · A-T01)
+
+1주 차 구현 계획에 따라 `Config.luau` 한 파일을 영역별 자식 모듈로 나눴다. **숫자·확률·가격은 한 칸도 바뀌지 않았다**(9.3절의 줄 단위 증명). 8.3절과 8.6절 2번에서 'PM이 정한다'고 했던 `SecurityConfig`의 경로와 묶음 이름은 계획 2장으로 결정됐다: `ServerScriptService.Server.Security.SecurityConfig`, 묶음 `Move`·`Mining`·`Sell`·`Prompt`·`Rate`·`Enforce`. 8.3절의 옛 경로(`Server/Core`)는 낡았다. 이 절 말고는 위 1~8절을 고치지 않았다(그때의 기록이다).
+
+### 9.1 새 위치
+
+| 옛 | 새 | 담은 것 |
+|---|---|---|
+| `src/ReplicatedStorage/Shared/Config.luau` (한 파일, 2,523줄) | `Shared.Config`(집계 ModuleScript, 레포 `Config/init.luau`) + 자식 11개 + 빈 `Package` 폴더(레포 `Config/Package/.gitkeep`) | 집계는 자식을 합치고 `ById`·`Formulas`·조회 함수·새 함수 4개를 만든 뒤 깊게 동결한다 |
+| 자식 `CoreData` | `Config/CoreData.luau` | Meta, Server, Security(`serverAuthoritative`만), Rules, Save, Analytics, Privacy, Accessibility, StartingState, Roadmap, Rollout |
+| 자식 `WorldData`, `WorldLateData` | `Config/WorldData.luau`, `Config/WorldLateData.luau` | Rarities, OreGrades, ZoneGrowth, DepthBands, Mining, 존 1~5 행(Zones·Ores) / 존 6~8 행(Zones·Ores). 집계가 앞 조각 뒤에 뒤 조각을 이어 붙인다 |
+| 자식 `GearData`, `GearLateData` | `Config/GearData.luau`, `Config/GearLateData.luau` | Pickaxes 1~10, Bags 1~10, RarePickaxes, RarePickaxeRules / Pickaxes 11~16, Bags 11~14 |
+| 자식 `GrowthData` | `Config/GrowthData.luau` | Movement, Stats, Machines, MachineBoosts, Houses |
+| 자식 `PetData` | `Config/PetData.luau` | Pets, CoinEggs, Camp |
+| 자식 `ShopData` | `Config/ShopData.luau` | StepUp, GamePasses, DevProducts, Policy, Business, Ads |
+| 자식 `LongTermData` | `Config/LongTermData.luau` | Rebirth, Abyss, Season, LiveOps |
+| 자식 `EngagementData` | `Config/EngagementData.luau` | Retention, Tutorial, First15, Benchmarks |
+| (새) 자식 `PlayData` | `Config/PlayData.luau` | 계획 4.6 `Play` 블록(클라이언트가 읽는 1주 차 구현 상수)과 기본 목표 9단계(6.1절). 새로 쓴 모듈이다 |
+| `Config.validate`·`audit`·`assertValid` | `ServerScriptService.Server.Core.ConfigCheck` (레포 `src/ServerScriptService/Server/Core/ConfigCheck.luau`) | 서버 전용. 클라이언트로 복제되지 않는다 |
+| (새) 서버 전용 판정 상수 | `ServerScriptService.Server.Tables.Play` (레포 `src/ServerScriptService/Server/Tables/Play.luau`) | 채광·노드·판매·부활·경제·가방·안내의 서버 상수. 공개 `Config.Play`에는 두지 않는다(PR-06) |
+| (새) 이름 상수 | `Shared.Names` (레포 `Names.luau`) | 계획 4.4 키 표 전체. 값 = 키, 예외는 `Names.Attr.SettingPrefix` 하나. 깊게 동결 |
+| (새) 문구 | `Shared.Strings`(엔진, 부모 컨테이너) + 자식 `Core`·`Items` | 계획 4.8. 다른 작업이 자식 문구 모듈을 더하면 엔진이 이름 순으로 합친다 |
+
+### 9.2 공개 API
+
+- 그대로: `Config.<표 44개>`, `Config.ById`, `Config.Formulas`, `Config.isFeatureEnabled(id)`, `Config.getMaxZone()`, `Config.getMaxRebirthStar()`, `Config.listProducts()`. 타입은 `ValidateOptions`만 집계에서 뺐다(검사가 옮겨 갔다).
+- 새 표: `Config.Play`(PlayData), `Config.Package`(Package 폴더의 ModuleScript를 이름 그대로 붙인 표. 모듈이 있고 `enabled = true`이면 켜진 것).
+- 새 함수: `Config.isPackageEnabled(id)`, `Config.getObjectives()`(패키지 `ObjectiveLadder`가 켜져 있으면 그 `steps`, 아니면 `Play.Objectives`), `Config.getObjectivesId()`(`"Ladder14"` 또는 `"Base9"`), `Config.getHomePlots()`(`Server.homePlotsDecided`가 false이면 `error`. 1주 차 호출 0건).
+- 옮긴 함수: `ConfigCheck.validate(cfg, template, options?)`, `ConfigCheck.audit(cfg)`, `ConfigCheck.assertValid(cfg, template, options?)`. 옛 `validate({ config = 후보표 })`는 `validate(후보표, template)`로, 옛 `{ requireProductIds = true }`는 세 번째 인자 `options`로 옮겼다(출시 점검용 기능을 잃지 않으려고 더한 선택 인자이고 계획 4.6의 두 인자 호출과 호환된다). `template`은 `Server.Main`이 `ProfileTemplate.get()`을 넘긴다. `template`이 nil이면 '템플릿 없음' 오류 행을 낸다. ConfigCheck는 `Server.Data.ProfileTemplate`을 `require`하지 않는다.
+- 시험 이음매(`_`로 시작, Edit 자체 점검 전용): `ConfigCheck._names`, `ConfigCheck._serverPlay`, `Strings._forceLang`, `Strings._reload()`. 다른 모듈은 쓰지 않는다.
+
+### 9.3 숫자 변경 0의 증명
+
+도구: `tools/config_chunk.py`(`split`·`verify`·`emit`·`emit-multi`·`sig`). 원본은 dev 커밋 `d2e4155`의 `src/ReplicatedStorage/Shared/Config.luau`(136,433바이트, 2,523줄, LF, CR 0)다. 자식은 원본 줄을 파이썬이 그대로 잘라 만들었다(숫자를 다시 치지 않았다). `python -I tools/config_chunk.py verify <원본> src/ReplicatedStorage/Shared src/ServerScriptService/Server/Core/ConfigCheck.luau`가 아래를 다시 증명한다.
+
+| 증명 | 결과 |
+|---|---|
+| 데이터 구간 336~1200(865줄)이 빈틈·겹침 없이 자식으로 간다 | 본문 853줄 + 나뉜 배열 4개(Zones·Ores·Pickaxes·Bags)의 머리·꼬리·`Config.X = x` 래퍼 12줄 = 865줄 |
+| 자식 파일 = 원본에서 다시 만든 글자 | 10개 모두 글자 일치 |
+| 줄 다중집합 대조(원본 865줄 + 래퍼 복사 12 + 새 빈 줄 2 ↔ 자식 본문 전체) | 원본에만 있는 줄 0, 자식에만 있는 줄 0 |
+| 최상위 데이터 표 | 44개 모두 자식에 있음(`Play`·`Package`는 새 키라 따로 센다) |
+| 집계·ConfigCheck에 옮긴 덩어리 | 집계 8개(타입 51~324, `indexBy`, `ById`, `makeFormulas`, `Config.Formulas` 대입, `collectProducts`, 조회 함수 4개, `deepFreeze`)와 ConfigCheck 5개(`ODDS_TOTAL`, `indexBy`, `makeFormulas`, 검사 구간 1455~2226, `runAudit`)가 원본과 글자까지 같은 연속 줄 |
+| 함수 | 원본 공개 함수 7개 = 집계에 남은 4 + ConfigCheck로 옮긴 3. 새 함수 4개. 원본에서 빠진 데이터 키 0 |
+
+원본 줄이 간 곳: 머리말 1~40(집계 머리말. 사용법·구성 줄과 규칙 1만 고쳤고 규칙 2~10은 그대로) · 42~49 helper(`ODDS_TOTAL`은 CoreData·ConfigCheck, `pct`는 WorldData·GearData·PetData·ShopData·LongTermData가 복사. 검사 구간이 `pct`를 쓰지 않아 ConfigCheck에는 `pct`를 복사하지 않았다) · 51~324 타입(집계) · 325~328 `ValidateOptions`(ConfigCheck의 지역 타입으로 바뀜) · 336~1200 데이터(자식) · 1202~1231 `indexBy`·`ById`(집계, 앞에 별칭 15줄) · 1233~1453 공식(집계. `makeFormulas`·`indexBy`는 ConfigCheck에도 복사) · 1455~2226 검사 구간(ConfigCheck) · 2228~2242 `Config.validate`(ConfigCheck.validate로 바뀜) · 2244~2442 `runAudit`(ConfigCheck) · 2444~2465 `Config.audit`·`assertValid`(ConfigCheck로 바뀜) · 2467~2505 조회 함수(집계, `collectProducts`는 집계에도 복사) · 2507~2523 동결(집계).
+
+Studio 쪽: 집계를 `require`해 `#Zones` 8, `#Ores` 24, `#Pickaxes` 16, `#Bags` 14, 최상위 데이터 표 44개 + `Play`·`Package`, 깊은 동결, `listProducts()` 33개를 확인했다. 4.5 템플릿 스텁으로 `ConfigCheck.validate`·`audit`은 빈 결과다(원본 줄이 Luau 문법·실행 오류를 내지 않았다).
+
+### 9.4 ConfigCheck의 새 검사와 서버 전용 Play 상한
+
+새 검사(계획 4.6): ① 목표 표 둘(`Play.Objectives`, 있으면 `Package.ObjectiveLadder.steps`)의 보상 합 = `Tutorial.rewardCoins`(100), id 중복·형식, 문구 키 `obj.<id>`(`altKey`는 `obj.<id>.coins`, 보조 줄 `obj.side.<이름>`), `side.requires`·`text.altWhenOff`가 `Names.Package`의 id, 안내(`guide`) 종류·구역·광석·탭·단계, 모르는 필드 없음 ② 경로 규칙: 정적 경로는 템플릿에 실제로 있고 끝이 number(`Stats.TotalOres`, `Gear.BagTier`, `Zones.TeaserPeak`), 딕셔너리는 `Stats.OreCounts.<Config.Ores의 id>`만 ③ `Play` 표의 형태, `Play.Settings` 키 = `Names.Setting`·값 0~9·기본값이 범위 안·`maxKeys` ④ 패키지 모듈의 형태(이름이 `Names.Package`의 id, `enabled`가 boolean, 사다리는 `id = "Ladder14"`와 `steps`) ⑤ 공개 `Play` 표에 서버 전용 표의 칸 이름이 없다 ⑥ `Server.Tables.Play`의 형태와 상한(서버에서만 보는 표라 ConfigCheck가 직접 읽는다. 시험 때는 `_serverPlay`로 주입).
+
+서버 전용 `Play`의 상한은 계획에 숫자가 없어 **개발팀이 계획 값 주변으로 잡았다**(틀리면 PM이 바꾼다): `Mining.keepaliveTimeout` 0.5~10이고 공개 `keepaliveInterval`보다 길어야 함 · `firstSwingDelay` 0~1 · `joinHitDelay` 0.1~2 · `maxCatchup` 정수 1~2 · `rewardMode` LastHit/MostDamage · `Nodes.respawnTick` 0.05~1 · `respawnBlockRadius` 0~6 · `respawnRetry` 0.25~5 · `respawnMaxDefer` 0~10 · `spawnBatch` 정수 1~50 · `maxNodes` 정수 1~1000 · `brokenLinger` 0~2 · `Sell.cooldownSeconds` 0.1~2 · `Respawn.mode` DeathPoint/Spawn · `stuckRadius` 0~20 · `stuckWindowSeconds` 5~600 · `stuckSearchRadius` 5~100 · `Economy.maxCoins` 정수 1~2^53 · `Bag.deathDropsBag` boolean · `Tutorial.guideRefreshSeconds` 0.5~10 · `guideMoveEpsilon` 0~20. 서버 전용 `Play` 표는 동결하지 않는다(Studio 전용 QA 명령 `setRewardMode`가 `Mining.rewardMode`를 바꿀 수 있다. 읽는 쪽은 값을 복사해 두지 말고 쓸 때마다 읽는다).
+
+### 9.5 Names · Strings
+
+- `Names`: 계획 4.4의 표 10개(Remote 11, Tag 12, Attr 43, Reason 10, Code 13, Notify 12, GuideKind 6, ActionMode 5, Setting 7, Package 9). QA·보안 신호·서버 볼륨 이름은 없다.
+- `Strings` 엔진: `get(key, args?, lang?)`(자리표시 `{name}`을 args로 바꿈. 없는 키는 `⟨key⟩`. 한쪽 언어에만 있는 키는 다른 언어 문구로 보인다), `resolveLang(localeId?, override?)`, `has(key)`(ko와 en 모두에 있을 때만 true), `duplicates()`. `lang`을 빼면 이 기기 플레이어의 속성 `Setting_Language`(0 자동/1 한국어/2 English)와 로블록스 로케일로 정한다. 자식 문구 모듈은 `{ ko = {…}, en = {…} }`를 돌려주고, 엔진이 처음 쓰일 때 이름 순으로 합친다. 같은 키가 두 모듈에 있으면 Studio 경고를 내고 `duplicates()`에 올라온다.
+- `Strings.Core`는 정확히 8개 키: `kick.generic`, `loading.title`, `loading.slow`, `loading.tip.1`~`4`, `goal.skip`. `Strings.Items`는 69개 키(`zone.1`~`8`, `ore.<OreId>` 24, `pickaxe.1`~`16`, `bag.1`~`14`, `grade.<id>` 7). 한국어는 Config의 name에서 만들고 영어는 UI 스펙 §8.8이며 존 1만 `Meadow Quarry`다.
+
+### 9.6 선행 조건과 남은 일
+
+- **상품 ID(`assetId`)를 넣기 전에 서버 전용 표로 옮긴다**(PR-07, 보안 기준 SB-P2-05). 지금 `ShopData`의 `assetId`는 전부 0이라 노출되는 값이 없다. 실제 개발자 상품·게임 패스 ID를 채우기 전에 ID 표를 서버 전용 모듈(`Server.Tables` 쪽)로 옮기고, 공개 `Config.StepUp`·`GamePasses`·`DevProducts`에는 이름·가격·확률만 남긴다. `ConfigCheck`의 상품 검사(`requireProductIds`)도 그때 서버 쪽 표를 읽게 바꾼다.
+- 미출시 콘텐츠(`WorldLateData`·`GearLateData`·`LongTermData`, `EngagementData`의 `Benchmarks`)를 서버 전용으로 옮기는 일은 2주 차 출시 빌드 게이트다(SB-SV-10). 이번 분할은 그 조각이 따로 떨어져 있게만 만들었다.
+- 집 부지 수는 여전히 미정이다. 읽는 입구는 `Config.getHomePlots()` 하나다(`homePlotsDecided = false`이면 오류).
+- 자식 모듈은 `--!nocheck`다(원본 줄이 집계의 타입 이름을 쓰기 때문). 집계는 `--!strict`를 유지하므로 Script Analysis 타입 경고가 남을 수 있다. 경고가 보이면 PM에게 알린다.
