@@ -7,6 +7,7 @@
 --   1. (uid, sig)당 5초에 1줄이고 사이의 반복은 n 에 합산한다. 예외: sig=HANDLER_ERROR 는 플레이어와 무관하게 (sig, d)당 300초에
 --      1줄이다(고장 난 핸들러 하나가 플레이어마다 찍지 못하게, SB-LG-02. d 는 호출하는 쪽이 '이름 h=<해시>'만 넣는다).
 --      전역은 초당 20줄(토큰 버킷)이며 넘으면 버리고 10초에 한 줄 sig=LOG_DROP 만 남긴다.
+--      버린 줄도 그 키의 억제 기록을 남긴다(W1-85): 같은 창 안의 같은 키 호출은 n 에 합쳐지고 버린 줄로 또 세어지지 않는다.
 --   2. 억제는 출력 줄에만 적용한다. 신호별 총 카운트(totals)와 플레이어별 카운트(totalsFor)는 억제와 무관하게 항상 늘어난다.
 --      LOG_DROP 의 총 카운트도 버린 줄마다 올린다(출력은 10초에 1줄이어도 합계는 버린 줄 수와 같다).
 --   3. uid 만 쓴다(표시 이름·채팅 금지). d 는 서버가 계산한 숫자와 서버가 정한 이름으로만 만든다.
@@ -76,8 +77,8 @@ local function clean(s: any, maxLen: number): string
 	return str
 end
 
--- HANDLER_ERROR 억제 표에 키를 기록한다(출력한 줄마다). 키가 상한을 넘게 늘면 표를 비운다.
-local function rememberHandler(key: string, now: number)
+-- HANDLER_ERROR 억제 표에 키를 기록한다(출력한 줄마다, 버린 줄도 W1-85). pending = 아직 줄로 나가지 못한 반복 수. 키가 상한을 넘게 늘면 표를 비운다.
+local function rememberHandler(key: string, now: number, pending: number?)
 	if lastHandler[key] == nil then
 		if handlerKeys >= HANDLER_KEYS_MAX then
 			table.clear(lastHandler)
@@ -85,7 +86,7 @@ local function rememberHandler(key: string, now: number)
 		end
 		handlerKeys += 1
 	end
-	lastHandler[key] = { t = now, n = 0 }
+	lastHandler[key] = { t = now, n = pending or 0 }
 end
 
 -- 서버가 정한 신호 이름으로만 부른다. detail 은 서버가 계산한 숫자와 서버가 정의한 이름으로 만든다(SB-LG-06).
@@ -143,6 +144,14 @@ function SecLog.event(lvl: string, uid: number, sig: string, score: number, deta
 	if bucket.tokens < 1 then
 		droppedLines += 1
 		totalsAll["LOG_DROP"] = (totalsAll["LOG_DROP"] or 0) + 1 -- 버린 줄마다 센다: 출력이 10초에 1줄이어도 합계는 버린 줄 수와 같다
+		-- 버린 줄도 그 키의 억제 기록을 남긴다(W1-85). 안 남기면 같은 창 안의 같은 키 호출이 하나하나 '버린 줄'로 또 세어져 LOG_DROP 이 부푼다
+		-- (버킷이 빈 순간 미등록 리모트 3개를 감사하면 실제로 잃은 줄은 1줄인데 +3). 아직 줄로 나가지 못한 반복 수(e.n)는 그대로 이어 간다.
+		local pending = if e ~= nil then e.n else 0
+		if isHandler then
+			rememberHandler(text, now, pending)
+		else
+			byUid[name] = { t = now, n = pending }
+		end
 		if lastDropReport == nil or now - lastDropReport >= DROP_REPORT_SECONDS then
 			lastDropReport = now
 			SecLog._sink("WARN", string.format('[SEC] t=%d lvl=WARN uid=0 sig=LOG_DROP sc=0 n=%d act=none d=""', SecLog._unix(), droppedLines))

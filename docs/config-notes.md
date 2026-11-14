@@ -368,5 +368,5 @@ PM 검수(통과)의 minor와 PM 결정(`docs/plans/reviews/2026-11-10-wave1-clo
 
 - W1-07: 9.6의 선행 조건 번호를 보안 기준 **SB-P2-05** 하나로 줄였다. PR-07은 SpawnKey 항목 번호라 지웠다.
 - W1-09: `Strings.Core`에 키 12개(`loading.brand`와 월드 간판 11개)를 ko·en으로 더해 20개가 됐다(9.5절). `world.portal2.progress`의 숫자는 `{coins}`·`{level}` 자리표시로 두고, 채우는 쪽이 `Config.Zones[2]`에서 넣는다.
-- W1-10: 낡은 `SecurityConfig` 경로를 `ServerScriptService.Server.Security.SecurityConfig`(레포 `Server/Security/SecurityConfig.luau`)로 고쳤다. 고친 곳은 이 노트의 머리 표, 8절 '건드린 파일' 표, 8.3절 표(레포 경로·Studio 경로 두 행), 8.6절 2번과 `architecture-A.md`의 D9 행·서버 모듈 표의 `SecurityConfig` 행·`SecurityConfig` 코드 블록 머리 주석이다. 또 `architecture-A.md`에 실제 계정 번호와 같은 숫자가 4곳(저장 키 예시 1곳, 로그 예시 3곳) 있어 모두 자리표시 `<uid>`로 바꿨다. 비공개 레포라 git 이력은 그대로 둔다.
+- W1-10: 낡은 `SecurityConfig` 경로를 `ServerScriptService.Server.Security.SecurityConfig`(레포 `Server/Security/SecurityConfig.luau`)로 고쳤다. 고친 곳은 이 노트의 머리 표, 8절 '건드린 파일' 표, 8.3절 표(레포 경로·Studio 경로 두 행), 8.6절 2번과 `architecture-A.md`의 D9 행·서버 모듈 표의 `SecurityConfig` 행·`SecurityConfig` 코드 블록 머리 주석이다. 또 `architecture-A.md`에 실제 계정 번호와 같은 숫자가 4곳(저장 키 예시 1곳, 로그 예시 3곳) 있어 모두 자리표시 `<uid>`로 바꿨다. 비공개 레포라 git 이력은 그대로 둔다. 2026-11-14에 PM이 `architecture-A.md` 211행 계층 그림의 Core 줄에서도 `SecurityConfig`를 빼고 새 위치를 적었다(재검수 minor, 결정 W1-82).
 - 그대로 둔 것(PM 결정): 기본 9단계 `save_portal`의 `after`(W1-01), `README.md`의 tools 행(W1-02), 집계의 `--!strict`(W1-08).

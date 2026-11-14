@@ -7,7 +7,8 @@
 --   태그 BandZone  박스 파트, 속성 Zone, Band(string)       -> bandAt(pos)
 --   태그 PlaceZone 박스 파트, 속성 Zone, Place(string)      -> placeAt(pos)
 -- 태그와 속성 이름은 상수에서 읽는다: 서버 전용(볼륨 태그, Place 속성)은 Server.Core.ServerNames, 공용(ZoneArrival 태그, Zone·Band 속성)은
--- Shared.Names. 두 모듈을 읽지 못할 때(Edit 점검용 복제본)만 같은 글자의 폴백을 쓴다.
+-- Shared.Names. 두 모듈 인스턴스가 없을 때(Edit 점검용 복제본)만 같은 글자의 폴백을 쓴다. 모듈이 있으면 오류를 숨기지 않는다:
+-- 불러오기 오류는 그대로 올라가고, 키가 비어 있지 않은 문자열이 아니면 모듈을 읽는 그 자리에서 error 로 드러낸다(W1-84).
 -- 존 번호 0은 2주 차 중앙 광장(집 부지 포함) 예약이다. 1주 차에는 존 0 볼륨이 없고 isUnlocked(player, 0)은 늘 참이다.
 -- 볼륨이 하나도 없으면 hasVolumes(nil)이 거짓이고, MovementGuard 는 구역 검사를 끈다(오탐 방지).
 -- 해금 판정은 ZoneService(T12)가 setUnlockResolver 로 넣는다. 넣기 전에는 존 1만 열려 있다.
@@ -15,42 +16,36 @@
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
--- 이름 상수를 읽는다. 읽지 못하면(모듈이 없을 때만) 오른쪽 폴백 글자를 쓴다. 값은 같아서 동작이 같다.
-local function nameOf(read: () -> any, fallback: string): string
-	local ok, v = pcall(read)
-	if ok and type(v) == "string" and #v > 0 then
-		return v
+-- 이름 상수를 읽는다. 모듈을 읽을 때 한 번만 풀고(아래 지역 상수), 표본 반복 안에서 다시 읽지 않는다.
+-- 모듈 인스턴스가 없을 때만(Edit 점검용 복제본) 오른쪽 폴백 글자를 쓴다. 값은 같아서 동작이 같다.
+-- 모듈이 있으면 pcall 없이 읽는다: 불러오기 오류는 그대로 올라가고, 키가 비어 있지 않은 문자열이 아니면 그 자리에서 error 로 드러낸다
+-- (조용히 옛 글자로 돌아가면 상수를 고쳐도 이 모듈만 모르고 지나간다, W1-84).
+local function findModule(root: Instance?, folderName: string, moduleName: string): Instance?
+	local folder = if root ~= nil then root:FindFirstChild(folderName) else nil
+	return if folder ~= nil then folder:FindFirstChild(moduleName) else nil
+end
+local serverNamesModule = findModule(if script.Parent ~= nil then script.Parent.Parent else nil, "Core", "ServerNames")
+local sharedNamesModule = findModule(ReplicatedStorage, "Shared", "Names")
+local function nameOf(moduleInst: any, label: string, group: string, key: string, fallback: string): string
+	if moduleInst == nil then
+		return fallback
 	end
-	return fallback
-end
-local function serverNames(): any
-	return require(script.Parent.Parent.Core.ServerNames)
-end
-local function sharedNames(): any
-	return require(ReplicatedStorage.Shared.Names)
+	local mod = require(moduleInst)
+	local grp = if type(mod) == "table" then mod[group] else nil
+	local v = if type(grp) == "table" then grp[key] else nil
+	if type(v) ~= "string" or #v == 0 then
+		error("PlayArea: " .. label .. "." .. group .. "." .. key .. " is not a non-empty string", 2)
+	end
+	return v
 end
 
-local TAG_AREA = nameOf(function()
-	return serverNames().Tag.PlayArea
-end, "PlayArea")
-local TAG_BAND = nameOf(function()
-	return serverNames().Tag.BandZone
-end, "BandZone")
-local TAG_PLACE = nameOf(function()
-	return serverNames().Tag.PlaceZone
-end, "PlaceZone")
-local TAG_SPAWN = nameOf(function()
-	return sharedNames().Tag.ZoneArrival
-end, "ZoneArrival")
-local ATTR_ZONE = nameOf(function()
-	return sharedNames().Attr.Zone
-end, "Zone")
-local ATTR_BAND = nameOf(function()
-	return sharedNames().Attr.Band
-end, "Band")
-local ATTR_PLACE = nameOf(function()
-	return serverNames().Attr.Place
-end, "Place")
+local TAG_AREA = nameOf(serverNamesModule, "ServerNames", "Tag", "PlayArea", "PlayArea")
+local TAG_BAND = nameOf(serverNamesModule, "ServerNames", "Tag", "BandZone", "BandZone")
+local TAG_PLACE = nameOf(serverNamesModule, "ServerNames", "Tag", "PlaceZone", "PlaceZone")
+local TAG_SPAWN = nameOf(sharedNamesModule, "Names", "Tag", "ZoneArrival", "ZoneArrival")
+local ATTR_ZONE = nameOf(sharedNamesModule, "Names", "Attr", "Zone", "Zone")
+local ATTR_BAND = nameOf(sharedNamesModule, "Names", "Attr", "Band", "Band")
+local ATTR_PLACE = nameOf(serverNamesModule, "ServerNames", "Attr", "Place", "Place")
 
 local SPAWN_LIFT = 3 -- 스폰 파트 윗면에서 이만큼 위가 서 있는 위치
 

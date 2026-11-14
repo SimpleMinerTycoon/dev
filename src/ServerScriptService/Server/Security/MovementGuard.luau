@@ -41,26 +41,26 @@ local SPEED_KEEP = 16 -- 속도 이력 보관 수
 local MOVE_EPS = 0.5 -- 정체 추정: 한 표본에 이만큼 움직였으면 '움직였다'
 local DT_RING = 300 -- dtp95 계산용 Heartbeat 간격 보관 수(약 5초)
 
--- 태그 이름은 Shared.Names 상수에서 읽는다. 모듈을 읽지 못할 때(Edit 점검용 복제본)만 같은 글자의 폴백을 쓴다.
-local function tagName(read: () -> any, fallback: string): string
-	local ok, v = pcall(read)
-	if ok and type(v) == "string" and #v > 0 then
-		return v
+-- 태그 이름은 Shared.Names 상수에서 읽는다(모듈을 읽을 때 한 번만, 표본 반복 안에서 다시 읽지 않는다).
+-- Names 모듈 인스턴스가 없을 때(Edit 점검용 복제본)만 같은 글자의 폴백을 쓴다. 모듈이 있으면 pcall 없이 읽는다:
+-- 불러오기 오류는 그대로 올라가고, 키가 비어 있지 않은 문자열이 아니면 그 자리에서 error 로 드러낸다(W1-84).
+local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")
+local namesModule = if sharedFolder ~= nil then sharedFolder:FindFirstChild("Names") else nil
+local function tagName(key: string, fallback: string): string
+	if namesModule == nil then
+		return fallback
 	end
-	return fallback
+	local mod = require(namesModule)
+	local tags = if type(mod) == "table" then mod.Tag else nil
+	local v = if type(tags) == "table" then tags[key] else nil
+	if type(v) ~= "string" or #v == 0 then
+		error("MovementGuard: Names.Tag." .. key .. " is not a non-empty string", 2)
+	end
+	return v
 end
-local function sharedNames(): any
-	return require(ReplicatedStorage.Shared.Names)
-end
-local TAG_GROUND = tagName(function()
-	return sharedNames().Tag.Ground
-end, "Ground")
-local TAG_CLIFF = tagName(function()
-	return sharedNames().Tag.Cliff
-end, "Cliff")
-local TAG_STRUCTURE = tagName(function()
-	return sharedNames().Tag.Structure
-end, "Structure")
+local TAG_GROUND = tagName("Ground", "Ground")
+local TAG_CLIFF = tagName("Cliff", "Cliff")
+local TAG_STRUCTURE = tagName("Structure", "Structure")
 
 -- 지면 광선: 가운데 하나와 사방 1스터드. 가장 가까운 지면을 쓴다(턱 가장자리에 서 있어도 '공중'으로 읽지 않게)
 local RAY_OFFSETS = {

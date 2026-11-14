@@ -8,7 +8,7 @@
 --   버린 호출이 FLOOD_WINDOW 초에 FLOOD_DROPS 건을 넘으면 REMOTE_FLOOD(hard)를 보고한다.
 --   핸들러 예외는 HANDLER_ERROR 로 매번 보고한다(총 카운트는 로그 억제와 무관). d 에는 '이름 h=<오류 문자열 crc32>'만 싣고 원문은 쓰지 않는다.
 --   [SEC] 줄은 SecLog 가 (sig, d)당 300초에 1줄로 줄이고, 원문은 Studio 에서만 키 '이름|해시'당 300초에 1번 warn 으로 낸다(SB-LG-02·06).
---   audit 은 감사 1회에 UNREGISTERED_REMOTE 한 줄('found=<수> first=<위치>')을 남긴다. 위치에는 표시 이름 대신 uid 를 쓴다(SB-LG-03).
+--   audit 은 감사 1회에 UNREGISTERED_REMOTE 한 줄('found=<수> first=<위치>')을 남긴다. 위치에는 표시 이름 대신 uid 를 쓴다(SB-LG-03). Players 서비스 바로 아래 리모트는 플레이어 객체가 아니라 uid 가 없어 'Players/<이름>'으로 남긴다(W1-83).
 -- 의존은 init 으로 받는다: report(player, sig, detail), hasProfile(player).
 -- 클라이언트 문자열은 로그에 쓰지 않는다. 리모트 이름은 서버 정의 표에서 온다.
 
@@ -398,6 +398,7 @@ end
 
 -- 감사 로그용 위치 설명 (SB-LG-03: 표시 이름 금지, uid 만)
 --   Players 아래:  "<ClassName> Players.<uid>.<그 플레이어 아래 경로>"
+--   Players 서비스 바로 아래(리모트 자신이 뿌리의 자식, uid 없음):  "<ClassName> Players/<이름>"  (W1-83)
 --   그 밖:        "<ClassName> <최상위 컨테이너>/<이름>"  (가운데 경로는 싣지 않는다)
 local function userIdOf(child: Instance): number?
 	local fn = RemoteGuard._userIdOf
@@ -432,6 +433,10 @@ local function describe(inst: Instance): string
 		cur = parent
 	end
 	if underRoot then
+		if #chain == 1 then
+			-- 뿌리(Players 서비스) 바로 아래가 리모트 자신이다: 플레이어 객체가 아니라 UserId 가 없다. ClassName 과 이름을 남긴다(W1-83)
+			return inst.ClassName .. " Players/" .. inst.Name
+		end
 		local uid = userIdOf(chain[#chain])
 		local rest = {}
 		for i = #chain - 1, 1, -1 do

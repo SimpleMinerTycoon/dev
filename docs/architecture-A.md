@@ -208,7 +208,7 @@ game
 ├─ ServerScriptService
 │  ├─ Server (Folder)
 │  │  ├─ Main (Script)                                [A1]
-│  │  ├─ Core (Folder)                                [A1]  Services · Log · Net · RateLimiter · Security · SecurityConfig · TxGuard · Analytics · BootCheck
+│  │  ├─ Core (Folder)                                [A1]  Services · Log · Net · RateLimiter · Security · TxGuard · Analytics · BootCheck (SecurityConfig는 ServerScriptService.Server.Security 폴더, 계획 2장)
 │  │  ├─ Data (Folder)                                [A2]  ProfileTemplate · Migrations · DataValidator
 │  │  ├─ Vendor (Folder)                              [A2]  ProfileStore (ModuleScript, 원문 그대로)
 │  │  ├─ Services (Folder)

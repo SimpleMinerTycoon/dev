@@ -5,6 +5,8 @@
 --   uid만 남긴다. 이름·표시 이름은 쓰지 않는다(SB-LG-03): Player를 넘기면 UserId로 바뀌고, 이름 키는 버린다.
 --   오류 문장 같은 글자 속에 지금 서버 플레이어의 이름·표시 이름이 들어 있으면(예: 'Workspace.<이름>.HumanoidRootPart')
 --   msg와 문자열 값을 내보내기 전에 uid:<UserId>로 바꾼다.
+--   예외: Log.trip 의 필드 값은 서버가 정한 값(band 등)이라 이름 치환을 건너뛴다(표시 이름이 Deep 이어도 band=Deep 이 그대로 나온다, W1-86).
+--   그래서 Log.trip·Log.beat 의 필드 값에는 계정 이름·표시 이름을 넣지 않는다(식별은 uid). msg·err 같은 자유 문장과 다른 로그 함수는 지금처럼 치환한다.
 --   깨진 UTF-8(한글이 바이트 단위로 잘려 들어온 오류 문장 등)은 깨진 바이트를 ?로 바꿔서, 출력 줄은 늘 유효한 UTF-8이다.
 --   (범주, msg)당 5초에 1줄, 다음에 나오는 줄에 suppressed=N. 전역 토큰 버킷은 초당 20줄.
 --   beat·trip(F5)은 (범주, msg) 억제에서 빼고 전역 버킷만 적용한다(PR-01). summary·boot·system 줄은 별도 한도.
@@ -175,14 +177,16 @@ local function scrubNames(text)
 	return text
 end
 
-local function formatValue(v)
+local function formatValue(v, noScrub)
 	local kind = typeof(v)
 	if kind == "number" then
 		return formatNumber(v)
 	elseif kind == "boolean" then
 		return if v then "true" else "false"
 	elseif kind == "string" then
-		v = scrubNames(v)
+		if not noScrub then
+			v = scrubNames(v)
+		end
 		if #v <= 64 and string.match(v, "^[%w_%.%-:/]+$") then
 			return v
 		end
@@ -196,7 +200,8 @@ local function formatValue(v)
 	return "<" .. kind .. ">"
 end
 
-local function fieldString(fields)
+-- noScrub = true 이면 문자열 값의 이름 치환을 건너뛴다(Log.trip 전용, W1-86)
+local function fieldString(fields, noScrub)
 	if type(fields) ~= "table" then
 		return ""
 	end
@@ -209,7 +214,7 @@ local function fieldString(fields)
 	table.sort(keys)
 	local parts = table.create(#keys)
 	for i, k in ipairs(keys) do
-		parts[i] = k .. "=" .. formatValue(fields[k])
+		parts[i] = k .. "=" .. formatValue(fields[k], noScrub)
 	end
 	return table.concat(parts, " ")
 end
@@ -410,6 +415,7 @@ function Log.beat(player, kind, id)
 end
 
 -- [SMT][Trip] uid= t= 나머지 키 알파벳순   (+ TestLog.trip). f5Lines가 꺼져도 TestLog에는 쌓는다.
+-- 필드 값은 이름 치환을 건너뛴다(W1-86): 서버가 정한 값만 넘기고 계정 이름·표시 이름은 넣지 않는다(식별은 uid).
 function Log.trip(player, fields)
 	local tl = testLog()
 	local t = 0
@@ -427,7 +433,7 @@ function Log.trip(player, fields)
 		noteDrop(clock)
 		return
 	end
-	local extra = fieldString(fields)
+	local extra = fieldString(fields, true) -- 필드 값은 이름 치환을 건너뛴다(W1-86)
 	local line = string.format("[SMT][Trip] uid=%s t=%s", formatNumber(uidOf(player)), formatNumber(t))
 	if extra ~= "" then
 		line ..= " " .. extra
