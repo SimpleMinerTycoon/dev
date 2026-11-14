@@ -12,6 +12,9 @@
 -- 유예(입장 5초, 리스폰 3초)는 신호와 되돌림만 보류하고 예산 회계는 계속한다. 서버 텔레포트와 되돌림 직후는 평가를 건너뛴다.
 -- 모드: Enforce.MODE 가 log 이면(Q19, 15분 테스트 게시본만) 예산·구역·부양 위반의 위치 되돌림을 하지 않고
 --   신호와 WOULD_ACT, TestLog 기록(applied = 0)만 남긴다. 비정상 좌표 보정과 verifyNow 의 거절은 모드와 무관하다.
+--   한 번의 이탈은 두 모드에서 같은 횟수(1번)로 센다(W2-48): log 모드는 되돌림 후보를 센 표본 다음 SKIP_REVERT 동안 표본을 평가하지 않고
+--   (신호·후보 0) 건너뛰는 표본마다 기준점을 그 표본의 현재 위치로 옮긴다(followUntil). 위치가 되돌려지지 않아 이동이 다음 표본에 이어
+--   도착해도 뒤쪽을 다시 세지 않는다. skipUntil 과 따로 둬서 verifyNow 의 거절은 늘지 않는다.
 -- 진단: 이동 신호의 d 에는 숫자만 더한다 ping(ms), dtp95(서버 Heartbeat ms), gap(직전 표본 간격 ms), stall(정체 추정 초).
 --   되돌릴 때마다 TestLog.event(player, "revert", { stallS, pingMs, applied }) (늦은 require, Core.TestLog 가 없으면 건너뜀).
 -- 구조: 평가 핵심(evaluate, verifyCore)은 순수 함수라 Roblox 객체 없이 표본을 넣어 시험할 수 있다. 나머지는 얇은 껍데기다.
@@ -126,6 +129,7 @@ local function newState(now: number, jitter: number)
 		b = nil, -- 예산 { value, at, pos }. nil = 기준점 없음(리스폰 직후 몇 프레임)
 		graceUntil = now + K.JOIN_GRACE, -- 입장·리스폰 유예: 신호·되돌림만 보류, 회계는 계속 (SB-MV-17)
 		skipUntil = 0, -- 서버 텔레포트·되돌림 직후: 평가를 건너뛴다. 예산과 기준점은 그대로 둔다
+		followUntil = 0, -- 로그 모드가 되돌림 후보를 센 직후(W2-48): 평가를 건너뛰고 기준점이 표본마다 현재 위치를 따라간다. skipUntil 과 달리 verifyNow 에는 영향이 없다
 		speeds = {}, -- 서버가 설정한 WalkSpeed 이력 { t, v }
 		good = {}, -- 예산·구역·지면을 통과한 최근 위치 { t, p } (오래된 것이 앞)
 		deficit = false, -- 부채 상태에 들어갈 때만 소프트 신호
@@ -233,7 +237,8 @@ local function evaluate(s: any, c: any, ev: { any })
 		return Vector3.zero
 	end
 
-	-- 되돌림. forced 는 모드와 무관한 보정(비정상 좌표). log 모드면 위치를 옮기지 않고 지금 위치를 새 기준점으로 삼는다
+	-- 되돌림. forced 는 모드와 무관한 보정(비정상 좌표). log 모드면 위치를 옮기지 않고 지금 위치를 새 기준점으로 삼은 뒤
+	-- SKIP_REVERT 동안 기준점이 현재 위치를 따라가게 한다(followUntil, W2-48)
 	local function revert(fallback: Vector3, stall: number, forced: boolean)
 		local applied = forced or c.applyRevert ~= false
 		local to = goodPoint(s, now) or fallback
@@ -244,6 +249,7 @@ local function evaluate(s: any, c: any, ev: { any })
 		else
 			s.b = { value = 0, at = now, pos = c.pos }
 			s.good = { { t = now, p = c.pos } }
+			s.followUntil = now + K.SKIP_REVERT -- skipUntil 이 아니다: 건너뛰는 동안에도 verifyNow 의 거절은 늘지 않는다
 		end
 		s.deficit, s.airN, s.outN, s.clipN = false, 0, 0, 0
 		table.insert(ev, { kind = "revert", to = to, applied = applied, stallS = stall })
@@ -275,6 +281,17 @@ local function evaluate(s: any, c: any, ev: { any })
 		s.b = { value = 0, at = now, pos = cur }
 		s.good = { { t = now, p = cur } }
 		s.lastMoveAt = now
+		return
+	end
+	if now < s.followUntil then
+		-- 로그 모드가 되돌림 후보를 센 직후: 위치가 되돌려지지 않아 같은 이동이 다음 표본에 이어 도착할 수 있다.
+		-- 그 뒤쪽을 다시 세지 않도록 평가하지 않고(신호·후보 0), 기준점을 이 표본의 위치로 옮겨 따라간다(W2-48).
+		-- 정체 추정은 기준점을 옮기기 전의 위치와 비교해 이어 간다. skipUntil 과 달리 verifyCore 는 이 구간을 거절하지 않는다
+		if flat(cur, b.pos) >= MOVE_EPS then
+			s.lastMoveAt = now
+		end
+		s.b = { value = 0, at = now, pos = cur }
+		s.good = { { t = now, p = cur } }
 		return
 	end
 	if now < s.skipUntil then
@@ -682,6 +699,7 @@ local function onCharacter(player: any, character: Model)
 	end
 	s.graceUntil = math.max(s.graceUntil, MovementGuard._clock() + K.GRACE_RESPAWN) -- 입장 유예(5초)가 더 길면 그대로 둔다
 	s.b, s.good, s.deficit, s.airN, s.outN, s.flingN, s.clipN, s.extra = nil, {}, false, 0, 0, 0, 0, 0
+	s.followUntil = 0 -- 새 캐릭터: 서버가 읽은 위치가 기준점이다(W2-48)
 	s.lastMoveAt = MovementGuard._clock()
 	local root = character:WaitForChild("HumanoidRootPart", 5)
 	if root ~= nil and root:IsA("BasePart") and states[player] == s and finiteVec(root.Position) then
@@ -807,6 +825,7 @@ function MovementGuard.teleport(player: any, cf: CFrame, pending: boolean?)
 	s.b = { value = 0, at = now, pos = cf.Position } -- 도착지가 새 기준점이다. 예산은 0에서 다시 쌓인다
 	s.good = { { t = now, p = cf.Position } }
 	s.skipUntil = now + (if pending == true then K.STREAM_MAX else K.SKIP_TELEPORT)
+	s.followUntil = 0 -- 서버가 세운 새 기준점을 따라가기가 낡은 위치로 덮지 않게 한다(W2-48)
 	s.deficit, s.airN, s.outN, s.clipN = false, 0, 0, 0
 	s.lastMoveAt = now
 end

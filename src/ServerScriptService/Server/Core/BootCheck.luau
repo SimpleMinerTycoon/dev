@@ -4,7 +4,8 @@
 -- level은 "pass" | "warn" | "skip" | "fail"이다(ok = level이 fail이 아님). 경고(warn)는 MaxPlayers 불일치·집 부지 수 미정뿐이다.
 -- 다른 작업의 모듈은 늦게 require한다. 없으면 그 행이 fail(목표 문구 모듈만 없을 때 skip: T10은 허용, T18부터는 실패).
 -- 점검: MapRoot, RemoteDefs = Names.Remote, 만든 리모트, Strings 중복·목표 문구 키, CanQuery 계약, 광선 격자(SB-MV-15 3),
---       Workspace 스트리밍 값, 집 부지 미정, MaxPlayers, ENV·ROUND·TESTLOG 일관성, 템플릿 시작 값 = Config.StartingState,
+--       Workspace 스트리밍 값(런타임에서는 StreamingEnabled 만 읽힌다. 나머지 세 값은 Edit 점검 몫, W2-46), 집 부지 미정, MaxPlayers,
+--       ENV·ROUND·TESTLOG 일관성, 템플릿 시작 값 = Config.StartingState,
 --       서비스 Init·Start, 충돌 그룹, qa=present|absent.
 
 local CollectionService = game:GetService("CollectionService")
@@ -26,7 +27,8 @@ BootCheck._deps = nil
 
 local SERVER = script.Parent.Parent
 
--- Workspace 스트리밍 값(계획 2장 '스트리밍'). T05가 설정하고 여기서 대조한다.
+-- Workspace 스트리밍 값(계획 2장 '스트리밍'). T05가 설정한다. 런타임(Play·라이브)에서 게임 스크립트가 읽을 수 있는 것은 StreamingEnabled 뿐이라
+-- 아래 두 반지름은 읽힐 때만 대조한다(W2-46). 네 값 전체의 대조는 Edit 점검(design 99_validate, 이 모듈의 Edit 자체 점검)이 맡는다.
 local STREAMING_MIN_RADIUS = 64
 local STREAMING_TARGET_RADIUS = 1024
 
@@ -394,23 +396,42 @@ local function checkContract(add)
 	end
 end
 
+-- Streaming 행(W2-46). 런타임에서 게임 스크립트가 읽을 수 있는 값은 StreamingEnabled 하나뿐이다. StreamingIntegrityMode·StreamingMinRadius·
+-- StreamingTargetRadius 는 읽으면 권한 오류('lacking capability PluginOrOpenCloud')라서 값마다 따로 pcall 로 읽고,
+-- 못 읽은 값은 문제로 치지 않고 개수만 센다(읽힌 값은 2장 값과 대조한다). 네 값 전체의 대조는 Edit 점검이 맡는다(플러그인 권한이라 네 값이 읽힌다).
+-- StreamingEnabled 는 필수 값이다: 못 읽거나 true 가 아니면 FAIL 이다(못 읽은 것을 넘기지 않는다).
+-- 행 문구와 로그에는 오류 원문을 싣지 않는다(값 이름과 개수만). 읽기만 한다.
 local function checkStreaming(add)
 	local ws = workspaceRef()
+	local okEnabled, enabled = pcall(function()
+		return ws.StreamingEnabled
+	end)
+	if not okEnabled then
+		add("Streaming", "fail", "StreamingEnabled를 읽지 못했다")
+		return
+	end
 	local problems = {}
-	if ws.StreamingEnabled ~= true then
+	if enabled ~= true then
 		problems[#problems + 1] = "StreamingEnabled"
 	end
-	if ws.StreamingIntegrityMode ~= Enum.StreamingIntegrityMode.MinimumRadiusPause then
-		problems[#problems + 1] = "StreamingIntegrityMode"
+	local unreadable = 0
+	local function compare(name, expected)
+		local ok, value = pcall(function()
+			return ws[name]
+		end)
+		if not ok then
+			unreadable += 1
+		elseif value ~= expected then
+			problems[#problems + 1] = name
+		end
 	end
-	if ws.StreamingMinRadius ~= STREAMING_MIN_RADIUS then
-		problems[#problems + 1] = "StreamingMinRadius"
-	end
-	if ws.StreamingTargetRadius ~= STREAMING_TARGET_RADIUS then
-		problems[#problems + 1] = "StreamingTargetRadius"
-	end
+	compare("StreamingIntegrityMode", Enum.StreamingIntegrityMode.MinimumRadiusPause)
+	compare("StreamingMinRadius", STREAMING_MIN_RADIUS)
+	compare("StreamingTargetRadius", STREAMING_TARGET_RADIUS)
 	if #problems > 0 then
 		add("Streaming", "fail", "2장 값과 다르다: " .. table.concat(problems, ", "))
+	elseif unreadable > 0 then
+		add("Streaming", "pass", string.format("StreamingEnabled true, 런타임에서 못 읽는 값 %d개(Edit 점검이 본다)", unreadable))
 	else
 		add("Streaming", "pass", "MinimumRadiusPause 64 / 1024")
 	end
