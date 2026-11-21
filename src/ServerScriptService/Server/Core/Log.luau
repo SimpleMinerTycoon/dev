@@ -356,7 +356,10 @@ local testLogModule = nil
 
 local function testLog()
 	if testLogModule == nil then
-		local ok, m = pcall(require, script.Parent.TestLog)
+		-- 형제 모듈을 이름으로 찾는 줄도 pcall 안에 둔다(TestLog가 없는 사본 폴더에서 오류가 나지 않게)
+		local ok, m = pcall(function()
+			return require(script.Parent.TestLog)
+		end)
 		testLogModule = if ok then m else false
 	end
 	return testLogModule or nil

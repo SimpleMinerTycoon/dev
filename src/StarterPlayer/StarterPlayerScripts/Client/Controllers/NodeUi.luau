@@ -1,7 +1,7 @@
 --!nonstrict
 -- StarterPlayer.StarterPlayerScripts.Client.Controllers.NodeUi  [T15]
 -- 노드 HP 바·이름 칩·'자리 부족' 칩(월드 GUI, UI 스펙 5.4). PlayerGui 직속 BillboardGui World_NodeHp 하나를 내 대상에 옮겨 붙인다(노드마다 만들지 않는다).
---   setTarget(nodeId?)       내 채굴 대상(MiningController 가 부른다). nil 이면 내린다: HP 가 가득이면 바로, 깎여 있으면 1.5초 뒤.
+--   setTarget(nodeId?)       내 채굴 대상(MiningController 가 부른다). nil 이면 내린다: HP 가 가득이면 바로, 깎여 있으면 1.5초 뒤, 방금 깨진 노드(NodeBroken)는 0.15초 뒤(VT15-14).
 --   isTooHeavy(nodeId)       '자리 부족' 칩을 보이는 노드인가(F1). 겨눴지만 가방에 안 들어가는 노드이거나 서버가 TooHeavy 로 끝낸 노드.
 --   markTooHeavy(nodeId, on) 서버 MineState 사유 TooHeavy 를 받은 노드를 바로 표시한다(가방 속성이 바뀌면 풀린다)
 -- 구조: World_NodeHp(BillboardGui, Size 120×44, AlwaysOnTop, MaxDistance 40) > Scale(UIScale, BillboardGui 바로 아래. 값은 UIScaler 몫이라 쓰지 않는다, VT15-2),
@@ -322,6 +322,7 @@ local attachedHeavy = false
 local hpConnection = nil
 local lingerToken = 0
 local lingering = false -- 대상을 내린 뒤 깎인 HP 바를 잠깐 남기는 중
+local breakingId = nil -- 깨짐 연출 중인 노드(VT15-14). 같은 프레임의 setTarget(nil)이 Hp 0 인 노드를 '깎인 노드'로 보고 1.5초 남기지 않게 한다
 local popTween = nil -- Pop(UIScale) 트윈
 local popPhase = nil -- 'in' | 'out' | nil
 local fillTweens = {}
@@ -401,6 +402,7 @@ local function hide()
 	attachedId = nil
 	attachedHeavy = false
 	lingering = false
+	breakingId = nil
 	if ui ~= nil then
 		ui.gui.Enabled = false
 	end
@@ -514,6 +516,7 @@ local function attach(record, heavyMode)
 	end
 	lingerToken += 1
 	lingering = false
+	breakingId = nil
 	local fresh = attachedId ~= record.id or not ui.gui.Enabled
 	attachedId = record.id
 	attachedHeavy = heavyMode == true
@@ -561,6 +564,9 @@ local function refresh()
 		end
 	end
 	if attachedId ~= nil and ui.gui.Enabled then
+		if breakingId == attachedId then
+			return -- 깨진 노드다: onNodeBroken 이 0.15초 뒤 숨김을 예약했다. Hp 0 인 노드를 '깎인 노드'로 보고 1.5초 남기지 않는다(VT15-14)
+		end
 		if lingering then
 			return -- 이미 내리는 중이다(남은 시간을 다시 늘리지 않는다)
 		end
@@ -620,6 +626,7 @@ local function onNodeBroken(nodeId)
 	if ui == nil or nodeId ~= attachedId then
 		return
 	end
+	breakingId = nodeId
 	setFill(0, true)
 	flashBar(0)
 	lingerToken += 1
@@ -700,6 +707,7 @@ function NodeUi._reset()
 	cancelFill()
 	cancelPopTween()
 	ui, desiredTarget, attachedId, attachedHeavy, started = nil, nil, nil, false, false
+	breakingId = nil
 	lingerToken += 1
 	lingering = false
 	forcedHeavy = {}

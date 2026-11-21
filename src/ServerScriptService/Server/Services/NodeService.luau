@@ -118,16 +118,18 @@ local function clockNow()
 	return Clock.now()
 end
 
-local function isStudio()
-	local d = deps()
-	local v = d and d.isStudio
-	if v ~= nil then
-		if type(v) == "function" then
-			return v()
-		end
-		return v
+-- Studio 판정: 실제 엔진 값(real)이 먼저다. 시험용 이음매(_deps.isStudio)는 false(또는 false를 돌려주는 함수)일 때만 false로 조인다.
+-- 값을 인자로 받는 순수 함수라 Edit에서 비 Studio를 모사해 시험한다(real이 false이면 이음매가 true여도 false다).
+local function resolveStudio(real, d)
+	if d ~= nil and (d.isStudio == false or (type(d.isStudio) == "function" and d.isStudio() == false)) then
+		return false
 	end
-	return RunService:IsStudio()
+	return real == true
+end
+NodeService._resolveStudio = resolveStudio
+
+local function isStudio()
+	return resolveStudio(RunService:IsStudio(), deps())
 end
 
 local function playTables()
@@ -625,12 +627,14 @@ NodeService._step = respawnStep
 
 local function spawnAll()
 	local batch = math.max(1, playTables().Nodes.spawnBatch)
-	local count = 0
+	local count, made = 0, 0 -- count = 돈 슬롯 수, made = 실제로 만든 노드 수
 	for _, slot in ipairs(slotList) do
 		if slot.node == nil then
-			local ok, err = pcall(spawnInto, slot)
+			local ok, result = pcall(spawnInto, slot)
 			if not ok then
-				logger:error("node spawn failed " .. slot.key, { key = slot.key, err = string.sub(tostring(err), 1, 160) })
+				logger:error("node spawn failed " .. slot.key, { key = slot.key, err = string.sub(tostring(result), 1, 160) })
+			elseif result ~= nil then
+				made += 1
 			end
 		end
 		count += 1
@@ -639,8 +643,9 @@ local function spawnAll()
 		end
 	end
 	ready = true
-	logger:info("nodes ready", { nodes = count })
+	logger:info("nodes ready", { nodes = made, slots = count })
 end
+NodeService._spawnAll = spawnAll
 
 local function respawnLoop()
 	while running do
@@ -745,12 +750,15 @@ function NodeService.qaForceRespawn(target)
 	local made = {}
 	local function refill(slot)
 		local old = slot.node
-		if old ~= nil and old.alive then
+		local wasAlive = old ~= nil and old.alive
+		if wasAlive then
 			old.alive = false -- 서 있던 노드를 버리고 새로 굴린다. 이 노드를 치던 세션은 다음 점검에서 NodeGone으로 끝난다
 		end
 		local new = spawnInto(slot)
 		if new ~= nil then
 			made[#made + 1] = new.id
+		elseif wasAlive then
+			old.alive = true -- 새 노드를 못 만들었으면(ID 소진, 템플릿 없음) 옛 노드를 그대로 둔다
 		end
 	end
 	if target == "all" then

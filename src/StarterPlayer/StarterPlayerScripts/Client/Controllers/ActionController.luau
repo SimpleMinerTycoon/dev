@@ -15,7 +15,7 @@ local CollectionService = game:GetService("CollectionService")
 local TweenService = game:GetService("TweenService")
 
 local Controller = { Name = "ActionController", Order = 54 }
--- 시험용 이음매(Edit 자체 점검만 쓴다): names, config, strings, format, theme, uiState, net, sfx, player, playerGui, peers, now
+-- 시험용 이음매(Edit 자체 점검만 쓴다): names, config, strings, format, theme, uiState, net, sfx, player, playerGui, peers, now, 그리고 파일 끝의 _E·_renderHints(N1: Start 없이 Pin 맥동을 시험한다)
 Controller._deps = nil
 
 -- 화면 연출 상수(UI 스펙 절 번호). Config.Play.Ui 에 없는 값만 여기 둔다.
@@ -425,6 +425,32 @@ local function renderButton()
 	end
 end
 
+-- N1(UI 스펙 5.3.5): 입력 힌트 TouchHint 의 Pin 맥동. E.pinScale = Pin 아래 UIScale Pulse(Start 에서 한 번 만든다. 이름이 Scale 이 아니라 UIScaler 가 건드리지 않는다).
+-- renderHints 는 언어·입력 방식이 바뀔 때와 판매 모드에서 0.15초마다 불리므로, 이미 돌고 있으면(S.pinTween) 다시 시작하지 않는다. 안 그러면 1.06배 3번을 못 채우고 끊긴다.
+local function stopPinPulse()
+	local tween = S.pinTween
+	if tween ~= nil then
+		S.pinTween = nil
+		pcall(function()
+			tween:Cancel()
+		end)
+	end
+	if E.pinScale ~= nil then
+		E.pinScale.Scale = 1
+	end
+end
+
+local function startPinPulse()
+	if E.pinScale == nil or S.pinTween ~= nil or lowFx() then
+		return -- 이펙트 줄이기(LowFx)이면 맥동 없이 정적으로 둔다. 맥동 중에 켜면 남은 시간(최대 3초) 뒤 멈춘다
+	end
+	local P = M.Theme.Motion.Pulse
+	-- Pulse 는 1.0 → 1.06 → 1.0 이 1.0초이므로 한 방향 0.5초 + 되돌림으로 만들고 3번(3초) 뒤 멈춘다. 힌트가 다시 나오면(intro 최대 3번) 또 시작한다.
+	local tween = TweenService:Create(E.pinScale, TweenInfo.new(P.Tween.Time / 2, P.Tween.Style, P.Tween.Direction, P.Repeats - 1, true), { Scale = P.Scale })
+	S.pinTween = tween
+	tween:Play()
+end
+
 local function renderHints()
 	local touch = M.UIState.get("inputMode") == "Touch"
 	local hint = S.hintKind
@@ -435,7 +461,14 @@ local function renderHints()
 			E.touchText.Text = T(if hint == "bubble" then "mine.no_target" else "mine.hint.touch")
 			if E.touchPin ~= nil then
 				E.touchPin.Visible = hint == "intro"
+				if hint == "intro" then
+					startPinPulse()
+				else
+					stopPinPulse()
+				end
 			end
+		else
+			stopPinPulse()
 		end
 	end
 	if E.keyHint == nil then
@@ -695,6 +728,16 @@ function Controller.Start()
 	E.touchHint = canvas:FindFirstChild("TouchHint")
 	E.touchText = child(E.touchHint, "Face", "Text")
 	E.touchPin = child(E.touchHint, "Pin")
+	if E.touchPin ~= nil then
+		-- N1: Pin 맥동용 UIScale 을 한 번만 만든다(이미 있으면 그것을 쓴다. ShopController 의 startPulse 와 같은 방식). 이름이 Scale 이 아니라 UIScaler 가 값을 쓰지 않는다.
+		local pulse = E.touchPin:FindFirstChild("Pulse")
+		if pulse == nil then
+			pulse = Instance.new("UIScale")
+			pulse.Name = "Pulse"
+			pulse.Parent = E.touchPin
+		end
+		E.pinScale = pulse
+	end
 	E.keyHint = canvas:FindFirstChild("KeyHint")
 	E.keyCap = child(E.keyHint, "Face", "KeyCap")
 	E.keyKey = child(E.keyCap, "Face", "Key")
@@ -782,5 +825,9 @@ function Controller.Start()
 	renderButton()
 	renderHints()
 end
+
+-- 시험용 이음매(Edit 자체 점검만 쓴다, N1): 화면 참조 표와 힌트 그리기. Start 를 부르지 않고 Pin 맥동(S.pinTween·E.pinScale)을 시험한다.
+Controller._E = E
+Controller._renderHints = renderHints
 
 return Controller

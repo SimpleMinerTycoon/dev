@@ -34,6 +34,12 @@ local BACK_ACTION = "SmtModalBack"
 local WAIT_GUI_SECONDS = 20
 -- 패널이 떠오르는 높이(UI 스펙 3.6 PopIn 의 이동 버전. 배율은 패널의 Fit 을 상점이 쓰므로 위치로만 한다)
 local POP_RISE_DP = 18
+-- 패드로 열었을 때 처음 선택할 곳을 찾는 순서(화면 안의 경로): 카드 목록 > 설정 줄 > 탭. 닫기 단추는 맨 마지막이다(VT17-3)
+local PAD_FIRST = {
+	{ "Canvas", "Panel", "Face", "CardScroller" },
+	{ "Canvas", "Panel", "Face", "Rows" },
+	{ "Canvas", "Panel", "Face", "TabRail" },
+}
 
 local libs = nil
 local current = nil
@@ -180,13 +186,30 @@ local function isShownIn(object, root)
 	return true
 end
 
-local function firstSelectable(gui)
-	for _, inst in ipairs(gui:GetDescendants()) do
-		if inst:IsA("GuiButton") and inst.Selectable and isShownIn(inst, gui) then
-			return inst
+-- root 아래에서 보이고 Selectable 인 첫 GuiObject. 카드는 Selectable 인 Frame 이라 GuiButton 만 고르면 빠진다. skipClose 이면 닫기 단추는 건너뛴다.
+local function findSelectable(root, gui, skipClose)
+	for _, inst in ipairs(root:GetDescendants()) do
+		if inst:IsA("GuiObject") and inst.Selectable and isShownIn(inst, gui) then
+			local isClose = inst.Name == "HitArea" and inst.Parent ~= nil and inst.Parent.Name == "CloseButton"
+			if not (skipClose and isClose) then
+				return inst
+			end
 		end
 	end
 	return nil
+end
+
+local function firstSelectable(gui)
+	for _, route in ipairs(PAD_FIRST) do
+		local root = path(gui, table.unpack(route))
+		if root ~= nil then
+			local found = findSelectable(root, gui, true)
+			if found ~= nil then
+				return found
+			end
+		end
+	end
+	return findSelectable(gui, gui, true) or findSelectable(gui, gui, false)
 end
 
 local function padSelect(gui)
@@ -257,7 +280,10 @@ local function showVisuals(name)
 	if dimmer ~= nil then
 		local target = Theme.Shape.DimTransparency
 		local fade = if lowFx() then Theme.Motion.Modal.LowFxFade else Theme.Motion.Modal.DimFade
-		if animate() and not (dim ~= nil and dim.Enabled) then
+		-- 이펙트 줄이기에서도 딤 페이드는 한다(LowFxFade 0.1초, UI 스펙 5.9). 패널 떠오름만 아래에서 animate()일 때 한다(VT17-7)
+		local d = deps()
+		local tweenAllowed = not (d and d.noTween)
+		if tweenAllowed and not (dim ~= nil and dim.Enabled) then
 			dimmer.BackgroundTransparency = 1
 			dimTween = TweenService:Create(dimmer, TweenInfo.new(fade, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = target })
 		else
@@ -469,6 +495,23 @@ function Controller.Start()
 		theGuiService().AutoSelectGuiEnabled = false -- 평소에는 패드가 HUD 를 멋대로 고르지 않게 한다
 	end)
 	Controller._bind(thePlayerGui())
+	-- 모달이 열려 있는 동안 입력 방식이 패드로 바뀌면(열 때 아직 패드로 알려지지 않았거나 마우스를 건드렸다 돌아온 경우) 선택이 이 화면 안에 없을 때만 첫 대상을 고른다(VT17-3)
+	table.insert(
+		connections,
+		UIState.changed("inputMode"):Connect(function(mode)
+			if mode ~= "Gamepad" or current == nil then
+				return
+			end
+			local gui = refs.guis[current]
+			local selected = nil
+			pcall(function()
+				selected = theGuiService().SelectedObject
+			end)
+			if gui ~= nil and not (selected ~= nil and selected:IsDescendantOf(gui)) then
+				padSelect(gui)
+			end
+		end)
+	)
 	table.insert(connections, UserInputService.InputBegan:Connect(onKey))
 end
 

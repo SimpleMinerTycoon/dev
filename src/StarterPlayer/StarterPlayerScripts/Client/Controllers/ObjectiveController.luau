@@ -630,7 +630,6 @@ local function celebrate()
 	end
 	local lib = L()
 	local Theme = lib.Theme
-	theSfx().play("goal_done")
 	local face = ui.face
 	local created = {}
 	local clip = nil

@@ -725,7 +725,7 @@ local function applyCard(card, env)
 	local action = path(face, "Action")
 	if action ~= nil then
 		setStatus(action, view, env.tab, spec)
-		setBuyButton(action, view, spec, env.pending ~= nil and env.pending.tier == spec.tier, env.pending ~= nil)
+		setBuyButton(action, view, spec, env.pending ~= nil and env.pending.tab == env.tab.id and env.pending.tier == spec.tier, env.pending ~= nil)
 	end
 	if view.fade ~= nil then
 		applyFade(card, view.fade)
@@ -1204,6 +1204,7 @@ local function onModalChanged(new, old)
 		openOpts = nil
 		applyOpen(opts)
 	elseif old == "Shop" then
+		coinOverride = nil -- 닫으면 응답이 알려 준 남은 코인(임시 표시값)을 버린다. 닫힌 사이 속성이 같은 값으로 돌아와도 옛 값이 남지 않게(VT17-6)
 		if scrollTween ~= nil then
 			scrollTween:Cancel()
 			scrollTween = nil
@@ -1307,7 +1308,7 @@ end
 local function handleReply(tab, tier, reply, coinsBefore)
 	local lib = L()
 	local result = Controller._normalizeReply(reply)
-	local card = cards[tier]
+	local card = if currentTab == tab.id then cards[tier] else nil -- 응답을 기다리는 동안 탭을 바꿨으면 지금 보이는 카드는 다른 탭의 것이다(흔들기 없음, VT17-4)
 	if result.ok then
 		lastOk[tab.kind] = math.max(lastOk[tab.kind] or 0, result.tier or tier)
 		if result.coins ~= nil then
@@ -1355,7 +1356,11 @@ function Controller._requestBuy(tabId, tier)
 	end
 	pending = { tab = tabId, tier = plannedTier }
 	local coinsBefore = coinsNow()
-	refresh()
+	-- 구매 대기 표시(단추 잠금 그림)가 오류를 내도 보내기와 pending 풀기는 그대로 이어진다(VT17-5)
+	local okWait, errWait = pcall(refresh)
+	if not okWait then
+		warn("[SMT][Shop] 구매 대기 표시 오류 " .. tostring(errWait))
+	end
 	local ok, reply = pcall(function()
 		return theNet().invoke("ShopBuy", kind, plannedTier)
 	end)
@@ -1364,21 +1369,31 @@ function Controller._requestBuy(tabId, tier)
 	end
 	pending = nil
 	lastReplyAt = clock()
-	local outcome = handleReply(tab, plannedTier, reply, coinsBefore)
+	local okReply, outcome = pcall(handleReply, tab, plannedTier, reply, coinsBefore)
+	if not okReply then
+		warn("[SMT][Shop] 응답 처리 오류 " .. tostring(outcome))
+		outcome = nil
+	end
 	if ui ~= nil and isOpen() then
-		refresh()
-		if outcome == "ok" then
-			playStamp(plannedTier)
-			-- 새 Next 카드를 가운데로(UI 스펙 5.7.6)
-			local nextTier = nil
-			for t, card in pairs(cards) do
-				if card.spec.state == "Next" or card.spec.state == "NextShort" then
-					nextTier = t
+		local okAfter, errAfter = pcall(function()
+			refresh()
+			-- 스탬프와 새 Next 카드 스크롤은 보낸 탭을 아직 보고 있을 때만 한다(탭을 바꿨으면 토스트·소리만, VT17-4)
+			if outcome == "ok" and currentTab == tabId then
+				playStamp(plannedTier)
+				-- 새 Next 카드를 가운데로(UI 스펙 5.7.6)
+				local nextTier = nil
+				for t, card in pairs(cards) do
+					if card.spec.state == "Next" or card.spec.state == "NextShort" then
+						nextTier = t
+					end
+				end
+				if nextTier ~= nil then
+					scrollTo(nextTier, "move")
 				end
 			end
-			if nextTier ~= nil then
-				scrollTo(nextTier, "move")
-			end
+		end)
+		if not okAfter then
+			warn("[SMT][Shop] 구매 뒤 표시 오류 " .. tostring(errAfter))
 		end
 	end
 	return outcome

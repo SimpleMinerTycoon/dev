@@ -107,16 +107,18 @@ local function clockNow()
 	return Clock.now()
 end
 
-local function isStudio()
-	local d = deps()
-	local v = d and d.isStudio
-	if v ~= nil then
-		if type(v) == "function" then
-			return v()
-		end
-		return v
+-- Studio 판정: 실제 엔진 값(real)이 먼저다. 시험용 이음매(_deps.isStudio)는 false(또는 false를 돌려주는 함수)일 때만 false로 조인다.
+-- 값을 인자로 받는 순수 함수라 Edit에서 비 Studio를 모사해 시험한다(real이 false이면 이음매가 true여도 false다).
+local function resolveStudio(real, d)
+	if d ~= nil and (d.isStudio == false or (type(d.isStudio) == "function" and d.isStudio() == false)) then
+		return false
 	end
-	return RunService:IsStudio()
+	return real == true
+end
+MiningService._resolveStudio = resolveStudio
+
+local function isStudio()
+	return resolveStudio(RunService:IsStudio(), deps())
 end
 
 local function playTables()
@@ -841,6 +843,10 @@ end
 -- 데미지는 대상 플레이어의 computeDamage다. 노드가 부서지거나 취소되면 멈춘다.
 function MiningService.qaForceHit(player, nodeId, times, userId)
 	if not studioGate(isStudio()) then
+		return nil
+	end
+	-- 가짜 기여자 id는 -100 이하의 정수만 받는다(계획 4.9, 조건 T12-12). QA 명령(Mining.forceHit)이 먼저 BadArgs로 거르고, 여기는 그 밖에서 불렸을 때의 방어다.
+	if userId ~= nil and not (isFinite(userId) and userId <= -100 and userId % 1 == 0) then
 		return nil
 	end
 	local nodeSvc = svc("NodeService")

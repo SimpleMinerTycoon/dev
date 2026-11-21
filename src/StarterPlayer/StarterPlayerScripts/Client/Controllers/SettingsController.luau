@@ -425,6 +425,10 @@ local function flush()
 	if key ~= nil then
 		awaiting[key] = value
 		theNet().fire("SettingsSet", key, value)
+	else
+		-- 대기 값이 서버 값과 같아 조용히 버려졌을 수 있다: 표시와 UIState 를 서버 값에 맞춘다(그리기만 한다. 전송은 없다, VT17-1)
+		applyDerived()
+		renderAllRows()
 	end
 end
 Controller._flush = flush
@@ -489,6 +493,9 @@ local function onAttribute(key)
 		return
 	end
 	server[key] = value
+	if queue ~= nil then
+		queue:baseline(key, value) -- 서버가 알려 준 값을 '이미 보낸 값'으로 맞춘다(전송은 예약하지 않는다. Init 뒤 늦게 온 속성이 처음 값을 옛 기본값으로 남기지 않게, VT17-1)
+	end
 	awaiting[key] = nil
 	applyDerived()
 	renderRow(key)

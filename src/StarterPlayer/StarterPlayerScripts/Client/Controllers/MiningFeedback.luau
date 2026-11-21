@@ -10,6 +10,8 @@
 -- F2(예측 타격): 스윙 프레임에 소리·칩·흔들림을 먼저 내고(IMPACT_DELAY 뒤) 내 MineHit 과 ±matchWindowMs 로 맞춘다.
 --   맞으면 숫자만 더하고, 안 맞으면 그 MineHit 에서 연출을 낸다. MineHit 이 유실돼도 예측 연출은 한 번 났으니 중복·누락이 없다.
 --   타격 순간 전에 손을 떼거나(setPressing(false)) 같은 노드가 아닌 쪽으로 다시 휘두르면 아직 안 난 예측은 취소한다(서버는 치지 않는다).
+--   스윙보다 먼저 온 MineHit 은 연출을 내면서 기록(noteEarly)해 두고, 이어지는 스윙이 같은 타격의 예측을 또 내지 않게 맞춘다(takeEarly, VT15-12).
+--   NodeBroken 보다 늦게 온 같은 노드의 내 MineHit 은 BROKEN_IGNORE_SECONDS 안이면 버린다. 한 방 컷의 숫자는 평범한 숫자가 없으면 노드 속성 MaxHp 를 쓴다(VT15-13).
 --   마지막 일격(NodeBroken, 내 것)의 히트스톱은 hitStopMaxMs 이하이고 캐릭터 물리를 멈추지 않는다(재생 중인 애니메이션 속도만 잠깐 0).
 -- F3(한 방 풀 연출): 속성 OneHitCount 와 NodeBroken 의 도착 순서에 기대지 않고 로컬로 센다. 순서 번호 = max(내가 센 수 + 1, 속성값).
 --   번호가 Config.Play.Fx.oneHitFullCount(3) 이하이면 풀 연출(화면 플래시 HudFx.ScreenFlash 포함), 아니면 짧은 팝. 첫 한 번은 토스트도 띄운다.
@@ -51,6 +53,8 @@ local FLOAT_JITTER = 8 -- 좌우 ±8dp (UI 스펙 5.4)
 local FLOAT_FULL_SECONDS = 0.9 -- 한 방 컷 숫자는 0.9초 (UI 스펙 5.4)
 local FULL_MAIN_SIZE = 26 -- 한 방 컷의 '-8' 은 Display 26 Gold (UI 스펙 5.4)
 local NUMBER_REPLACE_SECONDS = 0.5 -- 마지막 일격의 평범한 숫자를 한 방 컷 글자로 바꿔 줄 수 있는 시간(MineHit 과 NodeBroken 은 같은 프레임에 온다)
+local BROKEN_IGNORE_SECONDS = 1 -- 깨짐 연출이 난 노드의 늦은 MineHit(NodeBroken 보다 늦게 온 UnreliableRemoteEvent)을 버리는 시간(VT15-13)
+local BROKEN_KEEP_SECONDS = 2 -- 깨진 노드 기록을 지우는 시간(노드 id 는 다시 쓰지 않아서 창이 지나면 필요 없다)
 local FLOAT_GUI_SIZE = Vector2.new(180, 70)
 local OTHERS_BREAK_NEAR = 30 -- 남이 깬 노드는 이 거리 안에서만 소리를 낸다(스터드)
 local ANCHOR_SIZE = Vector3.new(0.2, 0.2, 0.2)
@@ -259,6 +263,35 @@ function MiningFeedback._newMatcher(windowSeconds)
 		end
 		matcher.list = kept
 	end
+	-- 맞는 예측 없이 낸 내 MineHit 의 기록(VT15-12). 스윙이 시작되기 전에 MineHit 이 오면 맞출 예측 항목이 아직 없어 그 자리에서 연출을 낸다.
+	-- 곧 이어지는 스윙은 같은 타격의 예측을 또 내므로, 그 MineHit 을 기록해 두었다가 스윙에서 맞춘다(noteEarly → takeEarly). 창(windowSeconds)을 지난 기록은 버린다.
+	matcher.early = {}
+	function matcher.noteEarly(nodeId, t)
+		local kept = {}
+		for _, e in ipairs(matcher.early) do
+			if t - e.at <= windowSeconds then
+				kept[#kept + 1] = e
+			end
+		end
+		kept[#kept + 1] = { nodeId = nodeId, at = t }
+		matcher.early = kept
+	end
+	-- predictedAt 의 ±window 안이고 같은 노드인 기록 하나를 꺼내 true 를 돌려준다(없으면 false). 창을 지난 기록은 이때도 버린다.
+	function matcher.takeEarly(nodeId, predictedAt)
+		local kept = {}
+		local found = false
+		for _, e in ipairs(matcher.early) do
+			if math.abs(predictedAt - e.at) <= windowSeconds then
+				if not found and e.nodeId == nodeId then
+					found = true
+				else
+					kept[#kept + 1] = e
+				end
+			end
+		end
+		matcher.early = kept
+		return found
+	end
 	return matcher
 end
 
@@ -298,6 +331,7 @@ local ringTween = nil
 local ringPressing = false
 local pulseDone = false
 local lastNumber = nil -- 마지막으로 낸 평범한 타격 숫자 { nodeId, damage, at, item, token }. 같은 일격이 한 방 컷이면 이 숫자를 걷어 내고 '-8 + 한 방!' 하나를 띄운다
+local brokenAt = {} -- [nodeId] = 깨짐 연출을 낸 시각(남이 깬 노드도). 같은 노드의 늦은 내 MineHit 을 버리는 데 쓴다(VT15-13). BROKEN_KEEP_SECONDS 가 지난 것은 지운다
 local frozen = nil
 local started = false
 local connections = {}
@@ -841,6 +875,13 @@ function MiningFeedback.playBreak(nodeId, info)
 	local S = sfx()
 	local position, record = nodePosition(nodeId, info.position)
 	getMatcher().clearNode(nodeId)
+	-- VT15-13: 깨졌음을 적는다(남이 깬 노드도). 위치를 모를 때도 늦은 MineHit 을 막으려고 position 검사보다 앞에 둔다. 오래된 기록은 지운다.
+	brokenAt[nodeId] = nowSeconds()
+	for id, at in pairs(brokenAt) do
+		if nowSeconds() - at > BROKEN_KEEP_SECONDS then
+			brokenAt[id] = nil
+		end
+	end
 	if position == nil then
 		return
 	end
@@ -866,6 +907,15 @@ function MiningFeedback.playBreak(nodeId, info)
 		if full then
 			-- UI 스펙 5.4: '-8'(Display 26 Gold) + '한 방!'(Bold 16) 하나. 같은 일격의 평범한 숫자는 걷어 낸다. 데미지를 모르면 글자만(Bold).
 			local damage = takeLastNumber(nodeId)
+			-- VT15-13: MineHit 이 NodeBroken 보다 늦게 와서 평범한 숫자가 아직 없으면 노드 속성 MaxHp 를 쓴다(한 방이면 준 데미지 = MaxHp, 서버 applied 와 같다).
+			if damage == nil and record ~= nil and record.model ~= nil then
+				local ok, maxHp = pcall(function()
+					return record.model:GetAttribute(names().Attr.MaxHp)
+				end)
+				if ok and type(maxHp) == "number" and maxHp > 0 then
+					damage = maxHp
+				end
+			end
 			if damage ~= nil then
 				showFloat(position + up, "-" .. formatter().dps(damage), oneHitText, "one")
 			else
@@ -897,6 +947,11 @@ function MiningFeedback.onSwing(nodeId)
 	m.expire(now)
 	m.cancelUnplayed(nodeId) -- 다른 노드를 향한 아직 안 난 예측은 서버가 치지 않는다
 	local entry = m.add({ nodeId = nodeId, at = now + IMPACT_DELAY, played = false, cancelled = false })
+	if m.takeEarly(nodeId, entry.at) then
+		-- 이 스윙의 타격이 스윙보다 먼저 온 MineHit 으로 이미 났다(VT15-12): 예측을 또 내지 않는다
+		entry.matched = true
+		entry.cancelled = true
+	end
 	after(IMPACT_DELAY, function()
 		if entry.cancelled then
 			return -- 그 사이 MineHit 이 와서 거기서 연출을 냈거나, 노드가 깨져 깨짐 연출이 대신했다, 손을 뗐다
@@ -924,6 +979,11 @@ local function onMineHit(nodeId, damage, hpAfter, byUserId)
 	if byUserId ~= myUserId then
 		return -- 남의 타격은 HP 바(NodeUi)와 조준 벌점(TargetSelector)만 쓴다
 	end
+	-- VT15-13: 방금 깨져 깨짐 연출이 난 노드의 늦은 MineHit(NodeBroken 보다 늦게 온 것)은 버린다. 소리·조각·숫자가 두 번 나지 않게 한다.
+	local brokenTime = brokenAt[nodeId]
+	if brokenTime ~= nil and nowSeconds() - brokenTime < BROKEN_IGNORE_SECONDS then
+		return
+	end
 	local entry = nil
 	if feel().predictedImpact == true then
 		entry = getMatcher().take(nodeId, nowSeconds())
@@ -937,6 +997,9 @@ local function onMineHit(nodeId, damage, hpAfter, byUserId)
 		-- 예측이 아직 안 났거나(예약을 취소한다) 맞는 예측이 없다: 지금 낸다
 		if entry ~= nil then
 			entry.cancelled = true
+		elseif feel().predictedImpact == true then
+			-- VT15-12: 맞는 예측 없이 낸 MineHit 이다. 곧 오는 스윙의 예측이 같은 타격을 또 내지 않게 기록한다(onSwing 의 takeEarly).
+			getMatcher().noteEarly(nodeId, nowSeconds())
 		end
 		MiningFeedback.playHit(nodeId, damage, hpAfter)
 	end
@@ -1031,6 +1094,7 @@ function MiningFeedback._reset()
 	cancelRingTween()
 	restoreFrozen()
 	matcher, oneHit, myUserId, lastNumber = nil, nil, nil, nil
+	brokenAt = {}
 	breakPitch, floatPool, floatNext = {}, {}, 1
 	ringPressing, started = false, false
 end

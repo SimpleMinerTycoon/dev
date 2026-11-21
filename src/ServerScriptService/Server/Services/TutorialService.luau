@@ -467,12 +467,13 @@ local function guideFor(data, steps)
 end
 
 -- GuideKind와 GuideTarget을 쓴다. 종류가 바뀌거나 좌표가 지난번 쓴 값에서 guideMoveEpsilon 이상 움직였을 때만 쓴다.
+-- 쓰려는 좌표가 지난번 쓴 값과 같으면(예: shop에서 none으로, 둘 다 Vector3.zero) 종류만 바뀌어도 GuideTarget은 다시 쓰지 않는다.
 local function writeGuide(player, st, guideType, target, guideNodeId)
 	local A = names().Attr
 	local _, epsilon = guideTuning()
 	local typeChanged = st.guideKind ~= guideType
 	local moved = st.guideTarget == nil or (target - st.guideTarget).Magnitude >= epsilon
-	if typeChanged or moved then
+	if (typeChanged or moved) and target ~= st.guideTarget then
 		st.guideTarget = target
 		player:SetAttribute(A.GuideTarget, target)
 	end

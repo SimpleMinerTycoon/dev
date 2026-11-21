@@ -17,7 +17,7 @@ local TweenService = game:GetService("TweenService")
 local StarterGui = game:GetService("StarterGui")
 
 local Controller = { Name = "HudController", Order = 50 }
--- 시험용 이음매(Edit 자체 점검만 쓴다): names, config, strings, format, theme, iconKit, uiState, net, sfx, player, playerGui, peers, now, merchant, scaler, touchLayout
+-- 시험용 이음매(Edit 자체 점검만 쓴다): names, config, strings, format, theme, iconKit, uiState, net, sfx, player, playerGui, peers, now, merchant, scaler, touchLayout, 그리고 _fallbackOrigin(N2)
 Controller._deps = nil
 
 -- 화면 연출 상수(UI 스펙 절 번호). Config.Play.Ui 와 Theme 에 없는 값만 여기 둔다.
@@ -394,6 +394,15 @@ local function centerOf(gui, layer)
 	local s = if scaler ~= nil then scaler.current() else 1
 	return (gui.AbsolutePosition + gui.AbsoluteSize / 2 - layer.AbsolutePosition) / s
 end
+
+-- 코인·광석 칩 비행의 폴백 출발점(상인·캐릭터가 카메라 뒤에 있어 화면 좌표를 못 구할 때): 레이어의 가로 가운데, 세로 60%.
+-- layerSize 는 픽셀(AbsoluteSize)이고 레이어 안의 위치는 UI 배율 s 가 곱해지는 dp 라서 s 로 나눈다(N2). 계산은 toCanvasDp 와 같은 배율을 쓴다.
+local function fallbackOrigin(layerSize)
+	local scaler = S.scaler
+	local s = if scaler ~= nil then scaler.current() else 1
+	return Vector2.new(layerSize.X / 2, layerSize.Y * 0.6) / s
+end
+Controller._fallbackOrigin = fallbackOrigin -- 시험용 이음매(Edit 자체 점검만 쓴다)
 
 -- 코인 알약 ------------------------------------------------
 local coin = { shown = 0, from = 0, to = 0, t0 = 0, dur = 0.35, active = false }
@@ -920,7 +929,7 @@ local function onSellResult(ok, _code, total)
 	local amount = if type(total) == "number" and total == total then total else 0
 	local merchant = findMerchant()
 	local origin = if merchant ~= nil then worldToLayer(merchant:GetPivot().Position + Vector3.new(0, 3, 0)) else nil
-	origin = origin or Vector2.new(E.flyLayer.AbsoluteSize.X / 2, E.flyLayer.AbsoluteSize.Y * 0.6)
+	origin = origin or fallbackOrigin(E.flyLayer.AbsoluteSize)
 	local target = centerOf(E.coinIcon, E.flyLayer)
 	for i = 1, Controller._flyCount(amount) do
 		addFlyer("FlyingCoin", origin, target, t + SELL_FLY_DELAY + (i - 1) * FLY_GAP, FLY_SECONDS, FLY_SPREAD, nil, playTick)
@@ -937,7 +946,7 @@ local function onOreGained(oreId)
 	if pos ~= nil then
 		origin = worldToLayer(pos + Vector3.new(0, 2, 0))
 	end
-	origin = origin or Vector2.new(E.flyLayer.AbsoluteSize.X / 2, E.flyLayer.AbsoluteSize.Y * 0.6)
+	origin = origin or fallbackOrigin(E.flyLayer.AbsoluteSize)
 	local ore = M.Config.ById.Ore[oreId]
 	local tint = if ore ~= nil then M.Theme.Rarity[ore.grade] else nil
 	addFlyer("OreChip", origin, centerOf(E.bagIcon, E.flyLayer), now(), ORE_FLY_SECONDS, FLY_SPREAD / 2, tint, function()

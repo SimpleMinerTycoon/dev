@@ -243,6 +243,11 @@ function Mining.forceHit(player, args)
 	if not isNumber(id) then
 		return badArgs()
 	end
+	-- 가짜 기여자 id는 -100 이하의 정수만 받는다(조건 T12-12). 없으면 대상 플레이어가 친다. 양수나 서버에 있는 사람의 id는 BadArgs.
+	local fakeId = args.userId
+	if fakeId ~= nil and not (isNumber(fakeId) and fakeId <= -100 and fakeId % 1 == 0) then
+		return badArgs()
+	end
 	local dataService = late("Services", "DataService")
 	if dataService == nil or dataService.getProfile(player) == nil then
 		return denied("NoProfile")

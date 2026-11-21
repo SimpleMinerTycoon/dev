@@ -15,5 +15,5 @@ return table.freeze({
 	LOAD_TIMEOUT_SECONDS = 90, -- 로드 제한. 세션 인수(5 + 10 x ceil(40/10) = 45초)보다 길게 잡는다
 	SAVE_MIN_INTERVAL_SECONDS = 15, -- requestSave는 플레이어당 이 간격에 1회로 합친다
 	SHUTDOWN_WAIT_SECONDS = 25, -- 종료 때 세션 해제·TestLog 쓰기를 기다리는 상한(Main의 onClose)
-	DEV_STORE_ALLOWED = false, -- T07 ProfileStore 판정 '사용 가능' 뒤 PM이 true로 바꾼다. false이면 Studio에서 Mock만 쓴다
+	DEV_STORE_ALLOWED = true, -- T07 ProfileStore 판정 '사용 가능'(2026-11-10)에 따라 PM이 켰다(W4-10, 2026-11-21). Studio에서 QA_PERSIST 속성이 있을 때만 _Dev를 쓰고 없으면 Mock이다. 게시본은 이 칸과 관계없이 Live다
 })
