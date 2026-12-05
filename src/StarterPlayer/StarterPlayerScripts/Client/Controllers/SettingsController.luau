@@ -362,7 +362,8 @@ local function versionArgs()
 	local okJob, jobId = pcall(function()
 		return game.JobId
 	end)
-	local id = if okJob and type(jobId) == "string" and jobId ~= "" then string.sub(jobId, 1, VERSION_ID_LENGTH) else "studio"
+	-- JobId 에 0 이 아닌 16진 글자가 없으면(빈 문자열 포함, Studio Play 의 Client) 'studio'. 로딩 화면(LoadingController._versionParts)과 같은 판정이다(W4-41·W4-73)
+	local id = if okJob and type(jobId) == "string" and string.find(jobId, "[1-9a-fA-F]") ~= nil then string.sub(jobId, 1, VERSION_ID_LENGTH) else "studio"
 	return { ver = tostring(if okVersion then version else 0), id = id }
 end
 
@@ -462,6 +463,7 @@ local function scheduleFlush()
 end
 
 -- 사용자가 값을 바꿨다: 바로 표시와 UIState 에 반영하고 큐에 넣는다.
+--   awaiting 은 여기서 지우지 않는다(앞서 보낸 값의 메아리를 아직 기다리는 중일 수 있다. 같은 값의 메아리가 오면 onAttribute 가 지운다, VFB-2).
 local function userChange(key, value)
 	if queue == nil then
 		return false
@@ -470,7 +472,6 @@ local function userChange(key, value)
 	if not ok then
 		return false
 	end
-	awaiting[key] = nil
 	applyDerived()
 	renderRow(key)
 	scheduleFlush()
@@ -493,10 +494,14 @@ local function onAttribute(key)
 		return
 	end
 	server[key] = value
-	if queue ~= nil then
-		queue:baseline(key, value) -- 서버가 알려 준 값을 '이미 보낸 값'으로 맞춘다(전송은 예약하지 않는다. Init 뒤 늦게 온 속성이 처음 값을 옛 기본값으로 남기지 않게, VT17-1)
+	-- 보낸 값이 없거나(awaiting 이 nil) 보낸 값이 돌아왔을 때만 맞춘다. 다른 값이면 앞서 보낸 값의 늦은 메아리이고 더 새 값이
+	-- 아직 가는 중이다: sent 와 awaiting 을 그대로 두어 다시 누른 값이 버려지거나 표시가 옛 값으로 튀지 않게 한다(VFB-2)
+	if awaiting[key] == nil or awaiting[key] == value then
+		awaiting[key] = nil
+		if queue ~= nil then
+			queue:baseline(key, value) -- 서버가 알려 준 값을 '이미 보낸 값'으로 맞춘다(전송은 예약하지 않는다. Init 뒤 늦게 온 속성이 처음 값을 옛 기본값으로 남기지 않게, VT17-1)
+		end
 	end
-	awaiting[key] = nil
 	applyDerived()
 	renderRow(key)
 end

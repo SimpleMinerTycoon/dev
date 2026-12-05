@@ -93,9 +93,11 @@ function Controller._findGui(playerGui, waitFn)
 	return nil
 end
 
+-- id = JobId 앞 6자. JobId 에 0 이 아닌 16진 글자가 하나도 없으면(빈 문자열 포함) 'studio'(W3-43, W4-73: Studio Play 의 Client JobId 는 0 으로만 된 GUID 다). 앞 6자가 아니라 JobId 전체로 본다.
+-- 설정 꼬리(SettingsController.versionArgs, 짝 행 C4-11b)도 같은 규칙이다.
 function Controller._versionParts(placeVersion, jobId)
 	local id = string.sub(tostring(jobId or ""), 1, 6)
-	if id == "" then
+	if string.find(tostring(jobId or ""), "[1-9a-fA-F]") == nil then
 		id = "studio"
 	end
 	return tostring(placeVersion), id

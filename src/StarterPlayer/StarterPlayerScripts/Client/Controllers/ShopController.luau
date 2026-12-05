@@ -68,7 +68,7 @@ local lastTab = nil
 local pending = nil -- { tab, tier }
 local lastOk = {} -- kind -> 마지막 성공 응답의 tier
 local lastReplyAt = -math.huge
-local coinOverride = nil -- { value, base }
+local coinOverride = nil -- { value, base, tierAttr, tier }: 구매 응답의 남은 코인(임시 표시값). 구매가 속성에 닿기 전까지만 쓴다(W4-57)
 local openOpts = nil
 local viewportCount = 0
 local refreshQueued = false
@@ -247,7 +247,9 @@ Controller._currentTier = currentTier
 local function coinsNow()
 	local attr = attrNumber(L().Names.Attr.Coins, 0)
 	if coinOverride ~= nil then
-		if attr == coinOverride.base then
+		-- 코인 속성이 바뀌었거나 산 단계의 속성이 이미 왔으면 구매가 속성에 닿은 것이다: 바로 버린다(W4-57).
+		-- 가격과 목표 보상이 같아 코인 속성이 구매 전 값으로 돌아온 경우도 단계 속성으로 알아챈다
+		if attr == coinOverride.base and attrNumber(coinOverride.tierAttr, 1) < coinOverride.tier then
 			return coinOverride.value
 		end
 		coinOverride = nil
@@ -1200,6 +1202,7 @@ end
 
 local function onModalChanged(new, old)
 	if new == "Shop" then
+		coinOverride = nil -- 열 때도 버린다: 닫힌 뒤에 처리된 구매 응답이 만든 값이 다시 연 화면에 남지 않게(VFB-3)
 		local opts = openOpts
 		openOpts = nil
 		applyOpen(opts)
@@ -1305,14 +1308,17 @@ local function itemName(tab, tier)
 	return str(tab.nameKey .. tier)
 end
 
-local function handleReply(tab, tier, reply, coinsBefore)
+local function handleReply(tab, tier, reply, coinsBefore, coinsAttrBefore)
 	local lib = L()
 	local result = Controller._normalizeReply(reply)
 	local card = if currentTab == tab.id then cards[tier] else nil -- 응답을 기다리는 동안 탭을 바꿨으면 지금 보이는 카드는 다른 탭의 것이다(흔들기 없음, VT17-4)
 	if result.ok then
 		lastOk[tab.kind] = math.max(lastOk[tab.kind] or 0, result.tier or tier)
 		if result.coins ~= nil then
-			coinOverride = { value = result.coins, base = attrNumber(lib.Names.Attr.Coins, 0) }
+			-- 코인 속성이 아직 '보낼 때의 원값'일 때만 응답의 남은 코인을 잠깐 보여 준다. 이미 달라졌으면 속성이 응답과 같거나
+			-- 더 새 값(목표 보상 포함)이라 만들지 않고 남아 있던 값도 지운다(H-01, W4-57·W4-77)
+			local attr = attrNumber(lib.Names.Attr.Coins, 0)
+			coinOverride = if attr == coinsAttrBefore then { value = result.coins, base = attr, tierAttr = lib.Names.Attr[tab.attr], tier = result.tier or tier } else nil
 		end
 		theSfx().play("ui_buy")
 		toast("success", "toast.buy_ok", { name = itemName(tab, tier) })
@@ -1356,6 +1362,7 @@ function Controller._requestBuy(tabId, tier)
 	end
 	pending = { tab = tabId, tier = plannedTier }
 	local coinsBefore = coinsNow()
+	local coinsAttrBefore = attrNumber(L().Names.Attr.Coins, 0) -- 보낼 때의 코인 속성 원값(W4-77). 덮어쓰기 비교에만 쓴다(coinsBefore 는 덮어쓰기 값일 수 있어 부족액 토스트에만 쓴다)
 	-- 구매 대기 표시(단추 잠금 그림)가 오류를 내도 보내기와 pending 풀기는 그대로 이어진다(VT17-5)
 	local okWait, errWait = pcall(refresh)
 	if not okWait then
@@ -1369,7 +1376,7 @@ function Controller._requestBuy(tabId, tier)
 	end
 	pending = nil
 	lastReplyAt = clock()
-	local okReply, outcome = pcall(handleReply, tab, plannedTier, reply, coinsBefore)
+	local okReply, outcome = pcall(handleReply, tab, plannedTier, reply, coinsBefore, coinsAttrBefore)
 	if not okReply then
 		warn("[SMT][Shop] 응답 처리 오류 " .. tostring(outcome))
 		outcome = nil

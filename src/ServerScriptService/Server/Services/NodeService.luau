@@ -703,6 +703,7 @@ function NodeService.damageNode(nodeId, amount, source)
 		local play = playTables().Nodes
 		local gradeCfg = Config.OreGrades[rec.grade]
 		rec.alive = false
+		rec.deadAt = now -- 죽은 시각(Core.Clock). MiningService 가 방금 죽은 노드로 늦게 온 MineStart 를 가린다(W4-62). 서버 표 칸이고 속성·이름으로 복제하지 않는다
 		rec.deferTotal = 0
 		rec.deferredBy = nil
 		rec.removeAt = now + play.brokenLinger

@@ -3,7 +3,7 @@
 -- 길 안내(UI 스펙 5.5.2, 결정 W3-35): 목표 위의 핀 World_GuidePin, 멀리서 보이는 비콘 World_GuideBeacon(Workspace.ClientFx 안의 파트), 화면 밖일 때의 가장자리 화살표 HudFx.EdgeArrow.
 --   안내 대상은 한 번에 하나다. 우선순위: 가방 가득이면 상인(bag_full) > setOverride 로 덮은 것(숫자가 클수록 먼저) > 서버의 GuideKind·GuideTarget(튜토리얼).
 --   UIState.guideOn 이 false 면 튜토리얼 안내(서버 값과 setOverride)를 끈다. 가방이 가득일 때의 상인 안내는 채굴이 막힌 상황이라 켜 둔다(UI 스펙 5.5.2).
---   상대가 14스터드(Config.Play.Ui.guideNearHide) 안이면 비콘·화살표를 숨기고, 핀도 숨긴다. 단 상인 앞(12스터드, BagKg > 0)에서는 핀이 남고 문구가 guide.sell_here 로 바뀐다.
+--   상대가 14스터드(Config.Play.Ui.guideNearHide) 안이면 비콘·화살표를 숨기고, 핀도 숨긴다. 단 대상이 상인이고 BagKg > 0 이면 14 안에서도 핀이 남고(W4-54), 상인 사거리(12스터드) 안에서는 문구가 guide.sell_here 로 바뀐다.
 --   GuideKind 가 shop 이면 핀 없이 HudController.setShopBadgeForced(true)로 상점 버튼 배지를 강제로 켠다. 갱신은 FxStepper(30Hz) 한 곳이고 안내 대상이 없으면 등록을 뺀다.
 -- 로컬 파트(비콘·핀 닻)는 Anchored, CanCollide·CanTouch·CanQuery = false, Massless = true 로 부모 지정 전에 만든다. 난수는 쓰지 않는다. 표시만 한다.
 -- 공개: setOverride(source, kind?, target?, priority). 'P1 상인 방향 힌트'(가득이 아닌 적재율 60% 이상의 작은 화살표)는 이번에 넣지 않는다.
@@ -145,7 +145,7 @@ function Controller._visuals(sel, d, cfg, bagKg)
 	local near = d ~= nil and d <= cfg.guideNearHide
 	local sellHere = sel.kind == "merchant" and d ~= nil and d <= cfg.sellRange and (bagKg or 0) > 0
 	return {
-		pin = (not near) or sellHere,
+		pin = (not near) or (sel.kind == "merchant" and (bagKg or 0) > 0), -- 상인이 대상이고 가방에 광석이 있으면 14 안에서도 핀을 남긴다(W4-54)
 		beacon = BEACON_KINDS[sel.kind] == true and not near,
 		arrow = not near,
 		sellHere = sellHere,
@@ -164,7 +164,7 @@ function Controller._labelKey(kind, band, sellHere)
 	return nil
 end
 
--- 가장자리 화살표(UI 스펙 5.5.2 의사코드). v = WorldToViewportPoint 결과(X, Y 픽셀, Z 깊이), canvasAbs = 캔버스 AbsolutePosition, s = 배율, rect = 허용 영역(캔버스 dp)
+-- 가장자리 화살표(UI 스펙 5.5.2 의사코드). v = WorldToScreenPoint 결과(X, Y 는 위 여백을 뺀 GUI 픽셀이라 canvasAbs 와 기준이 같다(G-02), Z 깊이), canvasAbs = 캔버스 AbsolutePosition, s = 배율, rect = 허용 영역(캔버스 dp)
 -- 돌려주는 값: (위치 Vector2, 각도 deg) 또는 nil(화면 안이라 숨김)
 function Controller._edgeArrow(v, canvasAbs, s, rect)
 	local p = (Vector2.new(v.X, v.Y) - canvasAbs) / s
@@ -462,7 +462,7 @@ local function step()
 				r = size.X - (if touch then ARROW_RECT.rTouch else ARROW_RECT.rPc),
 				b = size.Y - (if touch then ARROW_RECT.bTouch else ARROW_RECT.bPc),
 			}
-			local v = camera:WorldToViewportPoint(anchorPos)
+			local v = camera:WorldToScreenPoint(anchorPos) -- 위 여백(GuiInset)을 뺀 GUI 좌표(G-02)
 			local position, angle = Controller._edgeArrow(v, E.arrowCanvas.AbsolutePosition, s, rect)
 			if position ~= nil then
 				show = true

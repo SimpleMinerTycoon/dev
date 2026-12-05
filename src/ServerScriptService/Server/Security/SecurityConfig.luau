@@ -67,6 +67,7 @@ local Move = {
 
 local Mining = {
 	RANGE_SLACK = 3, -- 채광 사거리(공개 10)에 서버가 더 허용하는 여유(스터드)
+	DEAD_NODE_GRACE = 1.0, -- 방금 죽은 노드로 늦게 온 MineStart 를 신호 없이 거절하는 시간(초). 0이면 끈다(W4-62)
 }
 
 local Sell = {
@@ -241,6 +242,7 @@ local function validateConfig(cfg: any): { string }
 		end
 	end
 	range(mining, "Mining", "RANGE_SLACK", 0, 4)
+	range(mining, "Mining", "DEAD_NODE_GRACE", 0, 2)
 	range(sell, "Sell", "SELL_SLACK", 0, 4)
 	range(prompt, "Prompt", "CACHE_SERVER_DISTANCE", 0, 15)
 	range(prompt, "Prompt", "CACHE_MIN_HOLD", 0.5, nil)

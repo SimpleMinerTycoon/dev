@@ -17,7 +17,7 @@ local TweenService = game:GetService("TweenService")
 local StarterGui = game:GetService("StarterGui")
 
 local Controller = { Name = "HudController", Order = 50 }
--- 시험용 이음매(Edit 자체 점검만 쓴다): names, config, strings, format, theme, iconKit, uiState, net, sfx, player, playerGui, peers, now, merchant, scaler, touchLayout, 그리고 _fallbackOrigin(N2)
+-- 시험용 이음매(Edit 자체 점검만 쓴다): names, config, strings, format, theme, iconKit, uiState, net, sfx, player, playerGui, peers, now, merchant, scaler, touchLayout, 그리고 _fallbackOrigin(N2), _barPlan(G-03)
 Controller._deps = nil
 
 -- 화면 연출 상수(UI 스펙 절 번호). Config.Play.Ui 와 Theme 에 없는 값만 여기 둔다.
@@ -331,6 +331,20 @@ function Controller._sellSignal(st, t, kind)
 	return true
 end
 
+-- 가방 바 그리기 판정(순수, G-03). 가득 가방 판매와 가득이 되는 순간에는 서버가 BagKg 와 BagFull 을 같은 프레임에 따로 써서 renderBag 가 연달아 두 번 불린다.
+-- 뒤 호출이 앞 호출의 0.5초 비움 트윈과 흰 번쩍을 덮지 않게, 적재율이 바뀐 호출만 크기 트윈을 새로 걸고 가득이 이어지는 동안은 색을 다시 쓰지 않는다.
+-- st = 상태 표(S. lastF·wasFull 은 renderBag 끝에서, drainUntil 은 _sellSignal 이 쓴다), view = _bagView 결과, low = 이펙트 줄이기, baseSeconds = BarFill 시간(줄이기 배율 적용).
+-- 돌려주는 값: seconds(크기 트윈 시간. nil 이면 새로 걸지 않는다), recolor(남은 번쩍을 멈추고 상태색을 바로 쓴다), flash(흰 번쩍을 건다)
+function Controller._barPlan(st, t, view, low, baseSeconds)
+	local seconds = nil
+	if view.f ~= st.lastF then
+		local drain = st.drainUntil ~= nil and t < st.drainUntil and view.f < (st.lastF or 0)
+		seconds = if drain then DRAIN_SECONDS else baseSeconds -- 판매 뒤에는 0.5초에 걸쳐 비운다
+	end
+	local flash = view.full and not st.wasFull and not low
+	return seconds, not flash and not (view.full and st.wasFull), flash
+end
+
 -- 상점 배지 조건(UI 스펙 5.7.7): 곡괭이 또는 가방의 '현재 + 1' 단계가 열려 있고(unlockZone <= MaxZone) 코인이 가격 이상인 키 목록('Pickaxe2' 꼴)
 function Controller._badgeKeys(coins, pickTier, bagTier, maxZone, cfg)
 	local keys = {}
@@ -552,18 +566,24 @@ local function renderBag()
 	local view = Controller._bagView(kg, cap, full, ui, M.Config.Play.Bag.epsilon)
 	local C = M.Theme.Colors
 	local barTime = M.Theme.Motion.BarFill.Tween
-	local info = ti(barTime)
 	local t = now()
 	if view.f < (S.lastF or 0) then
 		Controller._sellSignal(S, t, "bag") -- Sell 요청 뒤 1초 안의 감소는 판매 결과로 본다(속성이 SellResult 보다 먼저 와도 0.5초에 걸쳐 비운다)
 	end
-	if S.drainUntil ~= nil and t < S.drainUntil and view.f < (S.lastF or 0) then
-		info = TweenInfo.new(DRAIN_SECONDS, barTime.Style, barTime.Direction) -- 판매 뒤에는 0.5초에 걸쳐 비운다
-	end
+	local seconds, recolor, flash = Controller._barPlan(S, t, view, lowFx(), ti(barTime).Time) -- _sellSignal 다음에 부른다(drainUntil 이 먼저 정해져야 한다)
 	if E.fill ~= nil then
-		play(E.fill, info, { Size = UDim2.new(view.f, 0, 1, 0) }, "fill")
-		E.fill.BackgroundColor3 = C[view.color]
-		if view.full and not S.wasFull and not lowFx() then
+		if seconds ~= nil then
+			play(E.fill, TweenInfo.new(seconds, barTime.Style, barTime.Direction), { Size = UDim2.new(view.f, 0, 1, 0) }, "fill")
+		end
+		if recolor then
+			local slots = live[E.fill]
+			if slots ~= nil and slots.flash ~= nil then
+				slots.flash:Cancel() -- 번쩍 도중 가득이 풀리면(판매, 가방 구매) 번쩍을 멈추고 새 색을 쓴다
+				slots.flash = nil
+			end
+			E.fill.BackgroundColor3 = C[view.color]
+		end
+		if flash then
 			E.fill.BackgroundColor3 = C.White
 			play(E.fill, TweenInfo.new(FLASH_SECONDS), { BackgroundColor3 = C.Red }, "flash")
 		end
@@ -896,12 +916,14 @@ local function addFlyer(templateName, a, c, t0, dur, spread, tint, onArrive)
 	fx.add("HudFly", flyStep)
 end
 
+-- 월드 점을 FlyLayer 안의 dp 로 바꾼다. WorldToScreenPoint 는 위 여백(GuiInset)을 뺀 GUI 좌표라 layer.AbsolutePosition 과 기준이 같다(G-02).
+-- 카메라 뒤(Z <= 0)면 nil 이고, 부르는 쪽이 fallbackOrigin 을 쓴다(N2 그대로).
 local function worldToLayer(position)
 	local camera = workspace.CurrentCamera
 	if camera == nil or E.flyLayer == nil then
 		return nil
 	end
-	local v = camera:WorldToViewportPoint(position)
+	local v = camera:WorldToScreenPoint(position)
 	if v.Z <= 0 then
 		return nil
 	end

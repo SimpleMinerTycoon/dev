@@ -6,6 +6,7 @@
 --     시작·중지를 되풀이해도 간격을 앞당기지 못한다. 타격 뒤 nextHitAt = max(nextHitAt + 간격, now - 간격 x (maxCatchup - 1)).
 --   · MineStart 검사 순서(조건 T12-1): 생존·HRP -> 노드 표 조회 -> 노드 생존·존 해금 -> verifyNow(false) -> 곡괭이 장착 -> 거리.
 --     신호는 MINE_NONODE·MINE_FAR뿐이고 d에 노드 ID를 싣지 않는다. 프로필 쓰기는 없다.
+--     죽은 노드는 죽은 지 SecurityConfig.Mining.DEAD_NODE_GRACE 안이면 신호 없이 NodeGone 으로만 거절한다(W4-62. 누가 깼는지 보지 않는다).
 --   · 매 타격 재검사 순서(조건 T12-4): 생존·HRP -> 프로필 -> 킵얼라이브 -> 노드 생존 -> 거리 -> verifyNow(true) -> 장착 -> 가방(canFit).
 --     어느 단계에서 끝나도 노드 HP는 그대로다. 매 타격 재검사에서 끝날 때는 신호를 내지 않는다(걸어서 멀어지는 정직한 이탈일 수 있다).
 --   · 곡괭이 장착은 ToolService.isPickaxeEquipped만 본다(읽기 전용). 다시 쥐여 주는 것은 ToolService뿐이다(W3-17, W3-70).
@@ -497,6 +498,13 @@ function MiningService.startMining(player, nodeId)
 	end
 	-- ③ 노드 생존, 존 해금(프로필 Zones.MaxUnlocked)
 	if not node.alive then
+		-- 방금 죽은 노드(지연 경합, W4-62): NodeGone 으로 거절만 하고 신호·점수는 올리지 않는다. 누가 깼는지는 보지 않는다.
+		-- 죽은 시각을 모르거나, 시계가 거꾸로이거나, 유예가 지났거나, 유예 키가 없거나 0 이하이면 전처럼 신호를 올린다.
+		local grace = securityConfig().Mining.DEAD_NODE_GRACE
+		local since = if isFinite(node.deadAt) then now - node.deadAt else nil
+		if isFinite(grace) and grace > 0 and since ~= nil and since >= 0 and since <= grace then
+			return reject(P, Reason.NodeGone, now)
+		end
 		return reject(P, Reason.NodeGone, now, "MINE_NONODE", "dead")
 	end
 	if not zoneSvc.isUnlocked(player, node.zone) then

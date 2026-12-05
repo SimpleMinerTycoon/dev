@@ -1,14 +1,15 @@
 --!nonstrict
 -- StarterPlayer.StarterPlayerScripts.Client.Controllers.TargetSelector  [T15]
 -- 조준: 어떤 광석 노드를 캘지 고른다(계획 4.4, UI 스펙 5.3.4). 누르고 있는 동안에만 8Hz(Config.Play.Mining.targetHz)로 다시 평가한다.
---   pick(ctx): number?          순수 함수. 후보 → 마우스 광선 → 유지(히스테리시스) → 자동 조준 순서로 고른다. 둘째 반환값 info = { source, heavyId }.
+--   pick(ctx): number?          순수 함수. 후보 → 마우스 광선 → 유지(히스테리시스) → 자동 조준(정면 반각 안, 비었는데 서 있으면 사거리 안 전체) 순서로 고른다. 둘째 반환값 info = { source, heavyId }.
 --   current(): number?          지금 고른 대상(NodeId). 누르지 않으면 nil. targetChanged: Signal(id, prevId)
 --   heavy(): number?            겨눴지만 가방에 안 들어가는 노드(F1 '자리 부족' 칩). heavyChanged: Signal(id)
 --   getRecord(id)·isLive(id)    노드 기록(모델, 경계 상자)과 전송 직전 살아 있는지 확인(MiningController 가 쓴다)
 --   evaluateNow()               8Hz 를 기다리지 않고 지금 다시 고른다
 --   exclude(id, seconds)·excludeUntilBagChange(id)·markDead(id)·clearCurrent()   서버 사유에 따른 후보 제외(MiningController 가 부른다)
 -- 후보: Broken ~= true, Hp > 0, 노드 경계 상자까지 거리 ≤ Config.Mining.rangeStuds(10), Weight ≤ BagCapacity − BagKg + epsilon(F1).
--- 점수 = 거리 + 각도 × assistAngleWeight + (남이 3초 안에 깎은 노드면 +6). 시야는 캐릭터 정면 ±75°. 현재 대상은 사거리 + 2 안이면 유지한다.
+-- 점수 = 거리 + 각도 × assistAngleWeight + (남이 3초 안에 깎은 노드면 +6). 시야는 캐릭터 정면 ±75°이고, 그 안이 비었는데 캐릭터가 서 있으면(이동 입력 없음, 몸이 멈춤, 땅 위, 카메라 고정 아님)
+--   같은 점수로 사거리 안 전체에서 고른다('자리 부족' 칩 후보도 같다, W4-76). 현재 대상은 사거리 + 2 안이면 유지한다.
 -- 뺀 노드(ctx.excluded)와 무게 판정은 따로 본다: 시간으로 잠깐 뺀 노드('time', OutOfRange·NodeGone 뒤)는 후보에도 '자리 부족' 칩 후보(heavy)에도 넣지 않고,
 --   가방이 바뀔 때까지 뺀 노드('bag', 서버 TooHeavy 뒤)와 무게가 안 맞는 노드만 칩 후보다(VT15-4).
 -- 거리는 서버와 같은 식이다(W3-69): HRP 위치와 노드 Model:GetBoundingBox() 상자 사이의 최단 거리. 상자는 노드를 처음 볼 때 한 번 계산해 캐시한다.
@@ -34,6 +35,7 @@ local NEAR_MARGIN = 8 -- 거친 거름: 사거리 + 유지 여유에 노드 크�
 local DEAD_KEEP_SECONDS = 30
 local OTHER_KEEP_SECONDS = 10
 local PRUNE_ABOVE = 64
+local STAND_SPEED = 4 -- '서 있다'(W4-76)의 수평 속도 상한(스터드/초). 가장 느린 걷기(가득 찬 가방)의 절반쯤이다. MoveTo 이동은 MoveDirection 이 0이라 속도로 가린다
 
 local function newSignal()
 	local handlers = {}
@@ -163,7 +165,8 @@ local function penaltyOf(node, now, cfg)
 end
 
 -- 자동 조준: 정면 ±반각 안에서 점수(거리 + 각도 × 가중치 + 벌점)가 가장 낮은 것. 같으면 가까운 것, 그래도 같으면 작은 id.
-local function bestAssist(entries, ctx)
+-- 반각 안이 비었고 캐릭터가 서 있으면(ctx.standing == true) 같은 점수식으로 사거리 안 전체에서 한 번 더 고른다(W4-76, C-01). anyAngle = 반각을 보지 않는다.
+local function bestAssist(entries, ctx, anyAngle)
 	local cfg = ctx.cfg
 	local facing = ctx.facing
 	local aim = ctx.aim or facing
@@ -171,7 +174,7 @@ local function bestAssist(entries, ctx)
 	for _, e in ipairs(entries) do
 		local toNode = e.node.cframe.Position - ctx.position
 		local inCone = true
-		if facing ~= nil and angleBetween(facing, toNode) > cfg.halfAngleDeg then
+		if not anyAngle and facing ~= nil and angleBetween(facing, toNode) > cfg.halfAngleDeg then
 			inCone = false
 		end
 		if inCone then
@@ -196,6 +199,9 @@ local function bestAssist(entries, ctx)
 	if best ~= nil then
 		return best.node.id
 	end
+	if not anyAngle and facing ~= nil and ctx.standing == true then
+		return bestAssist(entries, ctx, true) -- 반각 안이 비었고 서 있다: 사거리 안 전체(걷는 중에는 넓히지 않는다)
+	end
 	return nil
 end
 
@@ -203,6 +209,7 @@ end
 --   position: Vector3            HRP 위치
 --   facing: Vector3?             캐릭터 정면(시야 반각 판정). 없으면 방향 제한 없음
 --   aim: Vector3?                카메라 시선(각도 점수). 없으면 facing
+--   standing: boolean?           캐릭터가 서 있다(readEnv: 이동 입력 없음, 몸이 멈춤, 땅 위, 카메라 고정 아님). true 이고 반각 안이 비면 사거리 안 전체를 본다(W4-76). 그 밖에는 지금처럼 반각 안만
 --   pointer: { origin, direction }?   마우스 광선(PC 에서만)
 --   freeKg: number               BagCapacity − BagKg
 --   now: number                  시각(초)
@@ -439,7 +446,7 @@ local function excludedSnapshot(now)
 	return set
 end
 
--- env = { position, facing?, aim?, pointer?, bagKg, bagCapacity }. 가까운 노드만 모아 pick 에 넘길 ctx 를 만든다.
+-- env = { position, facing?, aim?, pointer?, standing?, bagKg, bagCapacity }. 가까운 노드만 모아 pick 에 넘길 ctx 를 만든다.
 function TargetSelector._buildContext(env, now)
 	local cfg = cfgCache or TargetSelector._readCfg()
 	local A = namesModule().Attr
@@ -466,6 +473,7 @@ function TargetSelector._buildContext(env, now)
 		facing = env.facing,
 		aim = env.aim,
 		pointer = env.pointer,
+		standing = env.standing,
 		freeKg = math.max(0, (env.bagCapacity or 0) - (env.bagKg or 0)),
 		now = now,
 		current = currentId,
@@ -487,10 +495,19 @@ local function readEnv()
 	end
 	local A = namesModule().Attr
 	local camera = workspace.CurrentCamera
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local env = {
 		position = hrp.Position,
 		facing = hrp.CFrame.LookVector,
 		aim = if camera ~= nil then camera.CFrame.LookVector else nil,
+		-- 서 있다(W4-76) = 이동 입력이 없고(MoveDirection 크기가 거의 0, angleBetween 과 같은 1e-4) 몸도 멈춰 있고(수평 속도 < STAND_SPEED) 땅 위다(공중이 아니다).
+		-- 탭·클릭 이동처럼 MoveTo 로 걷는 동안은 MoveDirection 이 0이라(탐침) 속도로 가린다. 입력이 있으면 속도와 상관없이 서 있지 않다(몸이 막혀 속도가 0이어도).
+		-- 카메라 고정 이동(시프트 락·1인칭)은 카메라가 몸을 돌리고 MiningController 가 몸을 돌리지 않으므로(VT15-9) 서 있어도 넓히지 않는다(W4-111).
+		standing = humanoid ~= nil
+			and humanoid.MoveDirection.Magnitude < 1e-4
+			and flat(hrp.AssemblyLinearVelocity).Magnitude < STAND_SPEED
+			and humanoid.FloorMaterial ~= Enum.Material.Air
+			and UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter,
 		bagKg = player:GetAttribute(A.BagKg) or 0,
 		bagCapacity = player:GetAttribute(A.BagCapacity) or 0,
 	}

@@ -177,6 +177,10 @@ function TouchLayout.apply(hud, source, opts)
 	}
 	conns[#conns + 1] = canvas:GetPropertyChangedSignal("AbsoluteSize"):Connect(TouchLayout.refresh)
 	conns[#conns + 1] = canvas:GetPropertyChangedSignal("AbsolutePosition"):Connect(TouchLayout.refresh)
+	local scaleObj = canvas:FindFirstChild("Scale") -- UIScaler 가 쓰는 캔버스 배율. 바뀌면 다시 놓는다(화면 크기만 바뀔 때 신호 순서와 상관없이 맞춘다, W4-71)
+	if scaleObj ~= nil and scaleObj:IsA("UIScale") then
+		conns[#conns + 1] = scaleObj:GetPropertyChangedSignal("Scale"):Connect(TouchLayout.refresh)
+	end
 	conns[#conns + 1] = source.changed("inputMode"):Connect(TouchLayout.refresh)
 	conns[#conns + 1] = source.changed("userScale"):Connect(TouchLayout.refresh)
 	if player ~= nil then

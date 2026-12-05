@@ -3,12 +3,16 @@
 -- 클라이언트 효과음 표는 여기 하나다(UI 스펙 §3.7). 각 작업은 자기 키만 register한다:
 --   T15 swing·hit·break·break_one, T16 sell_cha·bag_full, T17 ui_buy, 패키지 chain_snap·bag_pop·bag_relief·chime.
 -- 같은 키를 두 번 register하면 Studio 경고를 내고 처음 것을 유지한다. 같은 키는 60ms 안에 다시 재생하지 않고, 피치를 +-5% 흔든다.
--- 플레이어 속성 Setting_Sfx가 0이면 재생하지 않는다. 임시음은 rbxasset://sounds/ 경로를 쓴다.
+-- 플레이어 속성 Setting_Sfx가 0이면 재생하지 않는다. 임시음은 rbxasset://sounds/ 경로를 쓴다(예외: 깨지는 소리 에셋 하나, MiningFeedback 상수).
+-- 4c(W4-44·W4-50): register 의 opts.fallback = { id, volume?, pitch? } 를 준 키(지금은 break·break_one 뿐)는 등록 때 풀의 첫 소리를 만들어
+--   미리 불러온다(키마다 한 번, 다시 시도 없음). 못 불러오면(Success 가 아니고 IsLoaded 도 아니면, 오류 포함) 그 키를 fallback 소리로 한 번 바꾸고
+--   Studio 에서만 경고 한 줄을 낸다. fallback 이 없는 키는 지금처럼 첫 재생 때 소리를 만든다. 풀(키마다 4개)과 같은 키 60ms 규칙은 그대로다.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ContentProvider = game:GetService("ContentProvider")
 
 local Sfx = {}
 
@@ -22,6 +26,7 @@ local entries = {}
 local folder = nil
 local settingAttr = nil
 local warnedMissing = {}
+local preloadEntry -- register 가 부른다(아래 nextSound 뒤에서 정한다)
 
 local function studioWarn(message)
 	if RunService:IsStudio() then
@@ -54,7 +59,7 @@ function Sfx.register(key, soundId, opts)
 		return false
 	end
 	opts = if type(opts) == "table" then opts else {}
-	entries[key] = {
+	local entry = {
 		id = soundId,
 		volume = if type(opts.volume) == "number" then opts.volume else DEFAULT_VOLUME,
 		pitch = if type(opts.pitch) == "number" and opts.pitch > 0 then opts.pitch else 1,
@@ -62,6 +67,18 @@ function Sfx.register(key, soundId, opts)
 		nextIndex = 1,
 		last = -math.huge,
 	}
+	local fb = opts.fallback
+	if type(fb) == "table" and type(fb.id) == "string" and fb.id ~= "" and fb.id ~= soundId then
+		entry.fallback = {
+			id = fb.id,
+			volume = if type(fb.volume) == "number" then fb.volume else entry.volume,
+			pitch = if type(fb.pitch) == "number" and fb.pitch > 0 then fb.pitch else entry.pitch,
+		}
+	end
+	entries[key] = entry
+	if entry.fallback ~= nil and not pcall(preloadEntry, key, entry) then
+		studioWarn("미리 불러오기를 시작하지 못했다: " .. key) -- 그 키는 지금처럼 첫 재생 때 소리를 만든다
+	end
 	return true
 end
 
@@ -78,18 +95,55 @@ local function ensureFolder()
 	return folder
 end
 
+local function newSound(entry)
+	local sound = Instance.new("Sound")
+	sound.SoundId = entry.id
+	sound.Volume = entry.volume
+	sound.Parent = ensureFolder()
+	return sound
+end
+
 local function nextSound(entry)
 	local index = entry.nextIndex
 	entry.nextIndex = index % POOL_SIZE + 1
 	local sound = entry.pool[index]
 	if sound == nil or sound.Parent == nil then
-		sound = Instance.new("Sound")
-		sound.SoundId = entry.id
-		sound.Volume = entry.volume
-		sound.Parent = ensureFolder()
+		sound = newSound(entry)
 		entry.pool[index] = sound
 	end
 	return sound
+end
+
+-- 못 불러온 키를 fallback 소리로 한 번 바꾼다. 이미 만든 풀 소리도 바꾼다.
+local function useFallback(key, entry)
+	local fb = entry.fallback
+	if fb == nil or entry.id == fb.id then
+		return
+	end
+	entry.id, entry.volume, entry.pitch = fb.id, fb.volume, fb.pitch
+	for _, sound in pairs(entry.pool) do
+		sound.SoundId = fb.id
+		sound.Volume = fb.volume
+	end
+	studioWarn("소리를 못 불러와 대신할 소리로 바꿨다: " .. key)
+end
+
+-- 풀의 첫 소리를 지금 만들어 미리 불러온다(첫 재생이 늦거나 무음이 되지 않게). 기다림은 따로 도는 스레드가 한다(register 는 양보하지 않는다).
+preloadEntry = function(key, entry)
+	local sound = newSound(entry)
+	entry.pool[1] = sound
+	task.spawn(function()
+		local status = nil
+		local ok = pcall(function()
+			ContentProvider:PreloadAsync({ sound }, function(_, fetched)
+				status = fetched
+			end)
+		end)
+		if ok and (status == Enum.AssetFetchStatus.Success or sound.IsLoaded) then
+			return
+		end
+		useFallback(key, entry)
+	end)
 end
 
 local function enabled()

@@ -3,24 +3,26 @@
 -- 맥락 버튼 ActionButton 의 HitArea 입력을 받는 유일한 컨트롤러(UI 스펙 5.3.2~5.3.5, 5.6, 계획 4.4 소유표, 결정 W3-36·W3-37·W3-39).
 --   UIState.actionMode 를 정한다(Names.ActionMode 값만). 우선순위: Hidden(모달·로딩) > Sell(상인 12스터드 안 + BagKg > 0) > Shop(가판 10스터드 안, 이미 캐는 중이면 아님) > Full(BagFull) > Mine.
 --   입력의 뜻은 누른 순간의 모드로 고정한다: Mine 이면 MiningInput.setHeld(true, 'Touch')로 놓을 때까지 홀드(모드가 바뀌면 setHeld(false)만), 그 밖의 모드는 setHeld 를 부르지 않고 뗄 때(탭) 그 모드의 동작을 한다.
---   판매는 NetClient.fire('Sell')(인자 없음) 하나뿐이다. 모드 Sell + 살아 있음 + DataLoaded + 로딩 닫힘 + 0.5초 잠금 + BagKg > 0 일 때만 보내고, 탭·키보드 E·패드 X 가 잠금 하나를 같이 쓴다.
---   상인 앞에서 가방이 비었으면 E·X 는 Sell 을 보내지 않고 흔들기와 toast.nothing_to_sell 만 낸다(쿨다운 3초). 가득(Full)에서는 탭·클릭·R2 가 흔들기 + 토스트 mine.bag_full(쿨다운 3초).
+--   판매는 NetClient.fire('Sell')(인자 없음) 하나뿐이다. 모드 Sell + 살아 있음 + DataLoaded + 로딩 닫힘 + 0.5초 잠금 + 거절 응답 뒤 1초 잠금(W4-33) + BagKg > 0 일 때만 보내고, 탭·키보드 E·패드 X 가 두 잠금을 같이 쓴다.
+--   상인 앞에서 가방이 비었으면 E·X 는 Sell 을 보내지 않고 흔들기와 toast.nothing_to_sell 만 낸다(쿨다운 3초. 판매를 보낸 뒤 1초 안이면 그것도 내지 않는다, VT18-03). 가득(Full)에서는 탭·클릭·R2 가 흔들기 + 토스트 mine.bag_full(쿨다운 3초).
 --   ActionButton 의 Face 색·Icon·Label·AmountTag·크기·위치·보임과 TouchHint·KeyHint·'광석에 가까이 가세요' 말풍선을 쓴다. Ring 은 T15 것이라 쓰지 않는다. 키보드 B·패드 Y·B 는 잡지 않는다(T17 ModalManager).
--- 이 파일은 목표 카드를 쓰지 않는다. 판매 결과 표시는 SellReceipt 가 한다. 서버 값(속성·SellResult)을 서버에 되묻거나 다시 보내지 않는다.
+-- 이 파일은 목표 카드를 쓰지 않는다. 판매 결과 표시는 SellReceipt 가 한다. 이 파일은 SellResult 에서 거절 시각만 읽는다(W4-33). 서버 값(속성·SellResult)을 서버에 되묻거나 다시 보내지 않는다.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 local CollectionService = game:GetService("CollectionService")
 local TweenService = game:GetService("TweenService")
+local TextService = game:GetService("TextService")
 
 local Controller = { Name = "ActionController", Order = 54 }
--- 시험용 이음매(Edit 자체 점검만 쓴다): names, config, strings, format, theme, uiState, net, sfx, player, playerGui, peers, now, 그리고 파일 끝의 _E·_renderHints(N1: Start 없이 Pin 맥동을 시험한다)
+-- 시험용 이음매(Edit 자체 점검만 쓴다): names, config, strings, format, theme, uiState, net, sfx, player, playerGui, peers, now, 그리고 파일 끝의 _E·_renderHints(N1: Start 없이 Pin 맥동을 시험한다)·_onSellResult(W4-33: Init 없이 거절 응답 처리를 시험한다)
 Controller._deps = nil
 
 -- 화면 연출 상수(UI 스펙 절 번호). Config.Play.Ui 에 없는 값만 여기 둔다.
 local DIST_STEP_SECONDS = 0.15 -- 거리 갱신 주기(5~10Hz, 결정 W3-39)
 local FEEDBACK_COOLDOWN = 3 -- 5.5.1 가득 토스트, 5.6.1 빈 가방 토스트 쿨다운
+local SELL_DENY_LOCK_SECONDS = 1.0 -- W4-33(5.6.1): 판매 거절 응답을 받은 뒤 판매 입력을 잠그는 시간. 보낸 뒤 잠금(Config.Play.Ui.sellLockSeconds)과 따로 둘 다 걸린다
 local BUBBLE_DELAY = 0.4 -- 5.3.2 HoldNoTarget 이 0.4초 이어질 때
 local BUBBLE_SECONDS = 2.0 -- 말풍선 표시 시간(스펙에 없어 가정)
 local HINT_SHOW_SECONDS = 10 -- 5.3.5 입력 힌트를 한 번 보여 주는 시간(스펙에 없어 가정)
@@ -35,7 +37,7 @@ local MODE_LABEL = { Mine = "hud.mine", Full = "hud.full", Sell = "hud.sell", Sh
 
 local M = {}
 local E = {}
-local S = { ready = false, lastSellAt = -math.huge, lastFeedbackAt = -math.huge, mode = "Hidden", hintKind = "none" }
+local S = { ready = false, lastSellAt = -math.huge, sellDeniedAt = -math.huge, lastFeedbackAt = -math.huge, mode = "Hidden", hintKind = "none" }
 local conns = {}
 local live = setmetatable({}, { __mode = "k" })
 local shakeToken = setmetatable({}, { __mode = "k" })
@@ -175,7 +177,8 @@ function Controller._decideMode(i, cfg, modes)
 	return modes.Mine
 end
 
--- 판매를 보내도 되는가. ctx = { mode, alive, dataLoaded, loading, now, lastSellAt, lockSeconds, bagKg }
+-- 판매를 보내도 되는가. ctx = { mode, alive, dataLoaded, loading, now, lastSellAt, lockSeconds, bagKg, deniedAt? }
+-- deniedAt = 마지막 거절 응답을 받은 시각(W4-33). 그 뒤 SELL_DENY_LOCK_SECONDS 동안 막는다. nil 이면 이 조건은 없다(예전과 같다).
 function Controller._sellAllowed(ctx)
 	return ctx.mode == "Sell"
 		and ctx.alive == true
@@ -183,11 +186,13 @@ function Controller._sellAllowed(ctx)
 		and not ctx.loading
 		and (ctx.bagKg or 0) > 0
 		and ctx.now - ctx.lastSellAt >= ctx.lockSeconds
+		and (ctx.deniedAt == nil or ctx.now - ctx.deniedAt >= SELL_DENY_LOCK_SECONDS)
 end
 
--- 가드를 통과하면 net.fire(remoteName) 한 번(인자 없음)과 잠금 시각 기록. state = { lastSellAt }
+-- 가드를 통과하면 net.fire(remoteName) 한 번(인자 없음)과 잠금 시각 기록. state = { lastSellAt, sellDeniedAt? }
 function Controller._trySell(ctx, net, remoteName, state)
 	ctx.lastSellAt = state.lastSellAt
+	ctx.deniedAt = state.sellDeniedAt
 	if not Controller._sellAllowed(ctx) then
 		return false
 	end
@@ -259,7 +264,9 @@ function Controller._newCore(fx)
 	return core
 end
 
--- 입력 힌트와 말풍선 한 걸음. h = 지속 상태, i = { tutorialStep, miningState, mode }. 돌려주는 값: 'bubble' | 'intro' | 'none'
+-- 입력 힌트와 말풍선 한 걸음. h = 지속 상태, i = { tutorialStep, miningState, mode, touch }. 돌려주는 값: 'bubble' | 'intro' | 'none'
+-- W4-48: 첫 안내는 그 입력으로 지금 캘 수 있을 때만 보인다(터치는 Mine, PC·패드는 Mine·Shop. 가득은 UI 스펙 4.4 대로 숨김). 숨은 동안은 10초 창과 세션 3번을 쓰지 않는다.
+--   hiddenAt = 힌트가 마지막으로 숨은 시각. 창이 열린 채(visibleSince ~= nil) 숨으면 멈춘 시각이고, 다시 보일 때 멈춘 만큼 visibleSince 를 뒤로 민다.
 function Controller._newHintState()
 	return { swung = false, shows = 0, visibleSince = nil, hiddenAt = nil, noTargetSince = nil, bubbleShown = false, bubbleStart = nil }
 end
@@ -279,12 +286,23 @@ function Controller._hintStep(h, i, t)
 	if h.bubbleStart ~= nil and t - h.bubbleStart < BUBBLE_SECONDS then
 		return "bubble"
 	end
-	local eligible = (i.tutorialStep or 1) <= 1 and not h.swung and i.mode ~= "Hidden"
+	local eligible = (i.tutorialStep or 1) <= 1 and not h.swung
 	if not eligible then
 		h.visibleSince = nil
 		return "none"
 	end
+	local canShow = i.mode == "Mine" or (i.mode == "Shop" and not i.touch)
+	if not canShow then
+		if h.visibleSince ~= nil and h.hiddenAt == nil then
+			h.hiddenAt = t -- 보이던 창을 멈춘다(횟수는 이미 셌다. 남은 시간은 다시 보일 때 쓴다)
+		end
+		return "none" -- 숨은 동안에는 새 창을 열지 않는다(20초 간격은 계속 흐른다)
+	end
 	if h.visibleSince ~= nil then
+		if h.hiddenAt ~= nil then
+			h.visibleSince += t - h.hiddenAt -- 멈춘 동안은 10초 창에 넣지 않는다
+			h.hiddenAt = nil
+		end
 		if t - h.visibleSince < HINT_SHOW_SECONDS then
 			return "intro"
 		end
@@ -293,7 +311,7 @@ function Controller._hintStep(h, i, t)
 	end
 	if h.shows < HINT_MAX_SHOWS and (h.hiddenAt == nil or t - h.hiddenAt >= HINT_REPEAT_AFTER) then
 		h.shows += 1
-		h.visibleSince = t
+		h.visibleSince, h.hiddenAt = t, nil
 		return "intro"
 	end
 	return "none"
@@ -373,16 +391,43 @@ local function currentMode()
 end
 
 -- ── 그리기 ─────────────────────────────────────────────────
+-- G-01(W4-52): 글자의 자연 폭(줄임표로 잘리기 전)을 dp 로 잰다. 잘리는 라벨(TextTruncate = AtEnd)의 TextBounds 는 지금 라벨 폭에 잘린 뒤의 폭이라 그대로 쓰지 않는다.
+--   ① TextService:GetTextSize: 기본 글자 크기에서의 폭(화면 배율과 지금 라벨 폭에 무관)
+--   ② 잘림을 잠깐 끄고 읽은 TextBounds 를 화면 배율(KeyHint 의 AbsoluteSize.Y ÷ Size.Y.Offset)로 나눈 값: 지금 배율에서 실제로 그려지는 폭
+--   둘 중 큰 값을 쓴다. 둘 다 못 읽으면 글자 수 어림값. 최대 폭(KEY_MAX_WIDTH)은 부르는 쪽(renderHints)이 지킨다.
 local function textWidth(label, text)
 	local width = 0
-	local ok, bounds = pcall(function()
-		return label.TextBounds.X
+	local ok, size = pcall(function()
+		local font = label.Font
+		if font == Enum.Font.Unknown then
+			return nil
+		end
+		return TextService:GetTextSize(text, label.TextSize, font, Vector2.new(10000, 10000))
 	end)
-	if ok and type(bounds) == "number" and bounds > 0 then
-		width = bounds
+	if ok and typeof(size) == "Vector2" and size.X > 0 then
+		width = size.X
+	end
+	local okScale, scale = pcall(function()
+		return E.keyHint.AbsoluteSize.Y / E.keyHint.Size.Y.Offset
+	end)
+	if okScale and type(scale) == "number" and scale > 0 and scale < math.huge then
+		local truncate = nil
+		local okBounds, bounds = pcall(function()
+			truncate = label.TextTruncate
+			label.TextTruncate = Enum.TextTruncate.None
+			return label.TextBounds.X
+		end)
+		if truncate ~= nil then
+			pcall(function()
+				label.TextTruncate = truncate -- 잴 때만 끈 잘림을 바로 되돌린다
+			end)
+		end
+		if okBounds and type(bounds) == "number" and bounds > 0 and bounds / scale > width then
+			width = bounds / scale
+		end
 	end
 	if width <= 0 then
-		width = (utf8.len(text) or #text) * label.TextSize * 0.62 -- TextBounds 를 못 읽을 때의 어림값
+		width = (utf8.len(text) or #text) * label.TextSize * 0.62 -- 잴 수 없을 때의 어림값
 	end
 	return math.ceil(width)
 end
@@ -455,7 +500,7 @@ local function renderHints()
 	local touch = M.UIState.get("inputMode") == "Touch"
 	local hint = S.hintKind
 	if E.touchHint ~= nil then
-		local show = touch and hint ~= "none" and S.mode ~= "Hidden"
+		local show = touch and S.mode ~= "Hidden" and (hint == "bubble" or (hint == "intro" and S.mode == "Mine")) -- W4-48: 첫 안내는 버튼이 채굴(Mine)일 때만, 말풍선은 그대로
 		E.touchHint.Visible = show
 		if show then
 			E.touchText.Text = T(if hint == "bubble" then "mine.no_target" else "mine.hint.touch")
@@ -549,6 +594,14 @@ local function sendSell()
 	return sent
 end
 
+-- W4-33: SellResult 가 거절(ok 가 true 가 아닌 응답)이면 받은 시각을 적는다. 그 뒤 SELL_DENY_LOCK_SECONDS 동안 탭·E·X 판매가 막힌다(_sellAllowed).
+-- 토스트·ui_deny·흔들기는 SellReceipt 가 같은 SellResult 로 한다. 여기서는 시각만 적고 서버에 아무것도 보내지 않는다.
+local function onSellResult(ok, _code)
+	if ok ~= true then
+		S.sellDeniedAt = now()
+	end
+end
+
 local function setHeld(on)
 	local mi = peer("MiningInput")
 	if mi ~= nil and mi.setHeld ~= nil then
@@ -592,6 +645,7 @@ local function recompute()
 		tutorialStep = numberAttr(M.Names.Attr.TutorialStep, 1),
 		miningState = S.inputs.miningState,
 		mode = mode,
+		touch = M.UIState.get("inputMode") == "Touch", -- W4-48: 터치 안내는 버튼이 Mine 일 때만 센다
 	}, now())
 	if changed or previous ~= S.hintKind or mode == "Sell" then
 		renderButton()
@@ -662,7 +716,7 @@ local function onInteract(gameProcessed)
 	end
 	if S.inputs.bagKg > 0 then
 		sendSell()
-	else
+	elseif now() - S.lastSellAt >= SELL_DENY_LOCK_SECONDS then -- VT18-03(W4-82 ①): 판매를 보낸 뒤 1초 안의 빈 가방 E 는 경고하지 않는다(판매로 가방이 막 빈 직후의 남은 연타)
 		feedback("warn", "toast.nothing_to_sell")
 	end
 end
@@ -692,6 +746,7 @@ function Controller.Init()
 	loadModules()
 	S.hint = Controller._newHintState()
 	S.core = Controller._newCore(effects())
+	M.Net.on(M.Names.Remote.SellResult, onSellResult) -- W4-33. SellReceipt·HudController 도 같은 이벤트를 따로 받는다
 end
 
 function Controller.Start()
@@ -829,5 +884,6 @@ end
 -- 시험용 이음매(Edit 자체 점검만 쓴다, N1): 화면 참조 표와 힌트 그리기. Start 를 부르지 않고 Pin 맥동(S.pinTween·E.pinScale)을 시험한다.
 Controller._E = E
 Controller._renderHints = renderHints
+Controller._onSellResult = onSellResult -- W4-33: Init 없이 거절 응답 처리를 시험한다(Edit 자체 점검만 쓴다)
 
 return Controller

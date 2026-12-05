@@ -55,16 +55,24 @@ local FULL_MAIN_SIZE = 26 -- 한 방 컷의 '-8' 은 Display 26 Gold (UI 스펙 
 local NUMBER_REPLACE_SECONDS = 0.5 -- 마지막 일격의 평범한 숫자를 한 방 컷 글자로 바꿔 줄 수 있는 시간(MineHit 과 NodeBroken 은 같은 프레임에 온다)
 local BROKEN_IGNORE_SECONDS = 1 -- 깨짐 연출이 난 노드의 늦은 MineHit(NodeBroken 보다 늦게 온 UnreliableRemoteEvent)을 버리는 시간(VT15-13)
 local BROKEN_KEEP_SECONDS = 2 -- 깨진 노드 기록을 지우는 시간(노드 id 는 다시 쓰지 않아서 창이 지나면 필요 없다)
+local BROKEN_KEEP_MAX = 32 -- 깨진 노드 기록(brokenAt)의 건수 상한(W4-25, 조건 4a-C09). 시간으로 지운 뒤에도 넘으면 방금 적은 노드는 두고 가장 오래된 것을 지운다
+local EARLY_KEEP_MAX = 8 -- 스윙보다 먼저 온 내 MineHit 기록(matcher.early)의 건수 상한(W4-25). 시간으로 지운 뒤에도 넘으면 가장 오래된 것(앞)부터 버린다
 local FLOAT_GUI_SIZE = Vector2.new(180, 70)
 local OTHERS_BREAK_NEAR = 30 -- 남이 깬 노드는 이 거리 안에서만 소리를 낸다(스터드)
 local ANCHOR_SIZE = Vector3.new(0.2, 0.2, 0.2)
 local SOUND_ROOT = "rbxasset://sounds/"
 -- 임시 효과음: Studio 설치본에 있는 rbxasset://sounds/ 파일만 쓴다(조건 T15-7). 길이는 이 PC 의 설치본 실측이다.
+-- 예외 하나(W4-44·W4-50, T15-7 개정): break·break_one 은 CEO 가 고른 크리에이터 스토어 소리(1.2초)다. 주소는 아래 상수 한 줄에만 둔다.
+--   이 줄은 RT-57 digits8 에 걸리는 알려진 예외다(4c 정보보안 조건 C4-A07). 숫자를 쪼개거나 바꿔 쓰지 않는다. 크기·높이는 확인 Play 에서 CEO 가 듣고 정한다.
+local BREAK_SOUND_ID = "rbxassetid://9118587493"
+-- 이 소리를 못 불러오면 Sfx 가 두 키를 타격음 파일의 낮은 음으로 바꾼다(옛 폭발음으로 돌아가지 않는다. W4-66 ⑧, 조건 C4-A04)
+local BREAK_FALLBACK_FILE = "action_jump_land.mp3"
+local BREAK_FALLBACK_PITCH = 0.9 -- 타격음(hit 1)보다 낮게, 같은 파일을 쓰는 ui_deny(0.7)·bag_full(0.6)과는 떨어지게
 local SFX = {
 	{ key = "swing", file = "action_get_up.mp3", volume = 0.35, pitch = 1.4 }, -- 0.58초 천 스치는 소리를 빠르게
 	{ key = "hit", file = "action_jump_land.mp3", volume = 0.5, pitch = 1 }, -- 0.26초 둔탁한 착지음
-	{ key = "break", file = "impact_explosion_03.mp3", volume = 0.35, pitch = 1.6 }, -- 2.59초 폭발음을 작고 높게
-	{ key = "break_one", file = "impact_explosion_03.mp3", volume = 0.7, pitch = 1 }, -- 같은 파일을 크고 낮게(한 방 컷 강조)
+	{ key = "break", id = BREAK_SOUND_ID, volume = 0.3, pitch = 1, fallback = true }, -- 1.2초 바위가 떨어져 깨지는 소리(원음 높이)
+	{ key = "break_one", id = BREAK_SOUND_ID, volume = 0.45, pitch = 1, fallback = true }, -- 같은 소리를 조금 크게(한 방 컷 강조)
 	{ key = "bag_add", file = "volume_slider.ogg", volume = 0.25, pitch = 1.5 }, -- 0.85초 눈금 소리를 짧고 높게
 }
 -- 조각 색: 노드의 Body 색을 먼저 쓰고, 없으면 광석 id 로 정한 Theme 색 이름
@@ -274,6 +282,10 @@ function MiningFeedback._newMatcher(windowSeconds)
 			end
 		end
 		kept[#kept + 1] = { nodeId = nodeId, at = t }
+		-- W4-25: 시간으로 지운 뒤에도 EARLY_KEEP_MAX 를 넘으면 앞(가장 오래된 것)부터 버린다. 새 기록은 늘 끝에 붙는다
+		for _ = 1, #kept - EARLY_KEEP_MAX do
+			table.remove(kept, 1)
+		end
 		matcher.early = kept
 	end
 	-- predictedAt 의 ±window 안이고 같은 노드인 기록 하나를 꺼내 true 를 돌려준다(없으면 false). 창을 지난 기록은 이때도 버린다.
@@ -876,11 +888,23 @@ function MiningFeedback.playBreak(nodeId, info)
 	local position, record = nodePosition(nodeId, info.position)
 	getMatcher().clearNode(nodeId)
 	-- VT15-13: 깨졌음을 적는다(남이 깬 노드도). 위치를 모를 때도 늦은 MineHit 을 막으려고 position 검사보다 앞에 둔다. 오래된 기록은 지운다.
-	brokenAt[nodeId] = nowSeconds()
+	if nodeId ~= nil and nodeId == nodeId then -- W4-27 ①(VFA-1): nil·NaN 은 표 키가 될 수 없어 기록만 건너뛴다. 아래 정리·상한과 연출은 그대로 돈다
+		brokenAt[nodeId] = nowSeconds()
+	end
+	local count, oldestId, oldestAt = 0, nil, nil
 	for id, at in pairs(brokenAt) do
 		if nowSeconds() - at > BROKEN_KEEP_SECONDS then
 			brokenAt[id] = nil
+		else
+			count += 1
+			if id ~= nodeId and (oldestAt == nil or at < oldestAt) then
+				oldestId, oldestAt = id, at
+			end
 		end
+	end
+	-- W4-25: 시간으로 지운 뒤에도 BROKEN_KEEP_MAX 를 넘으면 방금 적은 노드는 두고 가장 오래된 기록 하나를 지운다(기록은 위 한 줄에서만 하나씩 늘어 한 번이면 상한 안으로 돌아온다. nodeId 가 nil·NaN 이면 늘지 않아 지우지 않는다)
+	if count > BROKEN_KEEP_MAX and oldestId ~= nil then
+		brokenAt[oldestId] = nil
 	end
 	if position == nil then
 		return
@@ -1038,7 +1062,11 @@ function MiningFeedback.Init()
 	local S = sfx()
 	local N = net()
 	for _, def in ipairs(SFX) do
-		S.register(def.key, SOUND_ROOT .. def.file, { volume = def.volume, pitch = def.pitch })
+		local fallback = nil
+		if def.fallback == true then
+			fallback = { id = SOUND_ROOT .. BREAK_FALLBACK_FILE, volume = def.volume, pitch = BREAK_FALLBACK_PITCH }
+		end
+		S.register(def.key, def.id or (SOUND_ROOT .. def.file), { volume = def.volume, pitch = def.pitch, fallback = fallback })
 	end
 	N.on(Names.Remote.MineHit, onMineHit)
 	N.on(Names.Remote.NodeBroken, onNodeBroken)
